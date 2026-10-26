@@ -1,0 +1,29 @@
+# Local credentials and environments
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.DS_Store
+
+# Downloaded data and archive caches
+/data/*
+!/data/.gitkeep
+/eval_docunet/crop/
+/eval_docunet/original/
+/eval_docunet/scan/
+/eval_docunet/rectified/
+
+# Checkpoints and generated inference output
+/runs/**/*.pth
+/runs/**/*.pt
+/runs/**/*.ckpt
+/rectified/
+/out/
+
+# Interrupted writes and extraction leftovers
+*.tmp
+*.part
