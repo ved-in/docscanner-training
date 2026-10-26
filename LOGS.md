@@ -15,3 +15,11 @@
 | decided | Use `wc` for masks (`bm` for the backward map and `uv` for the forward map); the paper does not specify the mask source. UV is zero off the paper, so fill those locations from the nearest paper coordinates before resizing. |
 | decided | Apply HSV jitter to rectification samples to help with real-photo lighting and page-color variation. The paper gives no range, so use hue $\pm20^\circ$ and saturation/value $\pm20\%$. |
 | decided | Use a seeded 2% validation split (seed 0). Both modes share it because BM coverage is complete. |
+
+### 03 · `viz: look at the data (01_explore_data.ipynb)`
+
+| | Notes |
+|---|---|
+| did | Added a notebook to view an image, backward-map channels, the `wc` mask, and an unwarp with ground-truth BM. It also checks map range and paper area over 200 random samples. |
+| saw | The masks line up with the page, and the ground-truth unwarp looks flat. Raw BM values in the recorded 200-sample subset range from 14.7 to 434.5. |
+| did | Ran the notebook on all 4,999 available samples (rec, no augmentation). All samples had corresponding image, BM, and WC data. A 200-sample check (NumPy seed 0) gave a BM range of 14.7–434.5. |
