@@ -1,1 +1,7 @@
 huggingface_hub[hf_xet]>=0.32.0
+torch
+numpy
+opencv-python
+h5py
+OpenEXR
+scipy

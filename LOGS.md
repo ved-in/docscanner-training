@@ -6,3 +6,12 @@
 | decided | Skip DTD background replacement initially for the same storage reason. Segmentation will see Doc3D's own backgrounds, so it may not generalize well to cluttered real photos. A later full training run on an external machine can use DTD. |
 | question | If DTD is added later, what replacement probability should be used? The paper only says backgrounds are replaced randomly. |
 | note | Planned local training uses a roughly 5k-image subset, so its results are not directly comparable with the paper's numbers. |
+
+### 02 · `dataset: Doc3D loader (dataset.py)`
+
+| | Notes |
+|---|---|
+| did | Added a `Doc3D` loader for segmentation and rectification. Both modes return an image and paper mask; rectification also returns backward and forward maps. |
+| decided | Use `wc` for masks (`bm` for the backward map and `uv` for the forward map); the paper does not specify the mask source. UV is zero off the paper, so fill those locations from the nearest paper coordinates before resizing. |
+| decided | Apply HSV jitter to rectification samples to help with real-photo lighting and page-color variation. The paper gives no range, so use hue $\pm20^\circ$ and saturation/value $\pm20\%$. |
+| decided | Use a seeded 2% validation split (seed 0). Both modes share it because BM coverage is complete. |
