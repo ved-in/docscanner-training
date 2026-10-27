@@ -23,3 +23,11 @@
 | did | Added a notebook to view an image, backward-map channels, the `wc` mask, and an unwarp with ground-truth BM. It also checks map range and paper area over 200 random samples. |
 | saw | The masks line up with the page, and the ground-truth unwarp looks flat. Raw BM values in the recorded 200-sample subset range from 14.7 to 434.5. |
 | did | Ran the notebook on all 4,999 available samples (rec, no augmentation). All samples had corresponding image, BM, and WC data. A 200-sample check (NumPy seed 0) gave a BM range of 14.7–434.5. |
+
+### 04 · `model: released DocScanner-L and U2NetP`
+
+| | Notes |
+|---|---|
+| reference | The paper gives detailed architecture for DocScanner-B. The released model is DocScanner-L, so use its configuration as the local reference; the paper does not give full T/L configurations. |
+| decided | Follow the released rectification model: 1/8-resolution flow state, warp the full encoder feature map, and give the update module displacement from identity. |
+| did | Added the configurable DocScanner-L rectifier and U2NetP localizer. |
