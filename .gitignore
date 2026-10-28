@@ -21,9 +21,11 @@ __pycache__/
 /runs/**/*.pth
 /runs/**/*.pt
 /runs/**/*.ckpt
-/rectified/
 /out/
 
 # Interrupted writes and extraction leftovers
 *.tmp
 *.part
+
+/pretrained_weights/*
+!/pretrained_weights/.gitkeep

@@ -3,33 +3,22 @@ import torch.nn as nn
 
 from .encoder import Enc
 from .geom import coords, warp
-from .update import GRU, RFG, up
+from .update import UpdateBlock, up
 
 
 class Rec(nn.Module):
     def __init__(self, cfg):
         super().__init__()
         self.cfg = cfg
-        d = cfg["D"]
-        self.enc = Enc(cfg)
-        self.rfg = RFG(cfg)
-        self.gru = GRU(d, 2 * d, cfg["gru"])
-        self.fh = nn.Sequential(
-            nn.Conv2d(d, cfg["hf"], 3, padding=1),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(cfg["hf"], 2, 3, padding=1),
-        )
-        self.mh = nn.Sequential(
-            nn.Conv2d(d, cfg["hm"], 3, padding=1),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(cfg["hm"], 8 * 8 * 9, 1),
-        )
+        self.fnet = Enc(cfg)
+        self.update_block = UpdateBlock(cfg)
 
     def forward(self, image, iters=None, detach=None):
         steps = self.cfg["iters"] if iters is None else iters
         detach_flow = self.cfg["detach"] if detach is None else detach
         n, _, h, w = image.shape
-        features = self.enc(image)
+        image = image.contiguous()
+        features = self.fnet(image)
         hidden, context = torch.split(features, self.cfg["D"], 1)
         hidden, context = torch.tanh(hidden), torch.relu(context)
         identity_small = coords(n, features.shape[2], features.shape[3], image.device)
@@ -42,11 +31,11 @@ class Rec(nn.Module):
                 flow = flow.detach()
             displacement = flow - identity_small
             # The released model warps the full encoder map and feeds displacement to its updater.
-            update_input = self.rfg(warped_features, displacement)
-            hidden = self.gru(hidden, torch.cat([context, update_input], 1))
-            flow = flow + self.fh(hidden)
+            motion = self.update_block.encoder(displacement, warped_features)
+            hidden = self.update_block.gru(hidden, torch.cat([context, motion], 1))
+            flow = flow + self.update_block.flow_head(hidden)
             # The official model upsamples the total displacement at each iteration.
-            outputs.append(identity + up(flow - identity_small, 0.25 * self.mh(hidden)))
+            outputs.append(identity + up(flow - identity_small, 0.25 * self.update_block.mask(hidden)))
             warped_features = warp(features, flow)
 
         return outputs

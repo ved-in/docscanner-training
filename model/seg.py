@@ -14,54 +14,68 @@ def pool(x):
 class CBR(nn.Module):
     def __init__(self, i, o, dilation=1):
         super().__init__()
-        self.c = nn.Conv2d(i, o, 3, padding=dilation, dilation=dilation)
-        self.b = nn.BatchNorm2d(o)
+        self.conv_s1 = nn.Conv2d(i, o, 3, padding=dilation, dilation=dilation)
+        self.bn_s1 = nn.BatchNorm2d(o)
+        self.relu_s1 = nn.ReLU(inplace=True)
 
     def forward(self, x):
-        return F.relu(self.b(self.c(x)))
+        return self.relu_s1(self.bn_s1(self.conv_s1(x)))
 
 
 class RSU(nn.Module):
     def __init__(self, depth, i, mid, out):
         super().__init__()
-        self.L = depth
-        self.cin = CBR(i, out)
-        self.e = nn.ModuleList(
-            [CBR(out, mid)] + [CBR(mid, mid) for _ in range(depth - 2)] + [CBR(mid, mid, 2)]
-        )
-        self.d = nn.ModuleList([CBR(2 * mid, mid) for _ in range(depth - 2)] + [CBR(2 * mid, out)])
+        self.depth = depth
+        self.rebnconvin = CBR(i, out)
+        for j in range(1, depth + 1):
+            in_ch = out if j == 1 else mid
+            dilation = 2 if j == depth else 1
+            setattr(self, f"rebnconv{j}", CBR(in_ch, mid, dilation))
+        for j in range(depth - 1, 0, -1):
+            out_ch = out if j == 1 else mid
+            setattr(self, f"rebnconv{j}d", CBR(2 * mid, out_ch))
 
     def forward(self, x):
-        x0 = self.cin(x)
+        x0 = self.rebnconvin(x)
         h, skips = x0, []
-        for j, layer in enumerate(self.e):
-            if 0 < j < self.L - 1:
+        for j in range(1, self.depth + 1):
+            if 1 < j < self.depth:
                 h = pool(h)
-            h = layer(h)
+            h = getattr(self, f"rebnconv{j}")(h)
             skips.append(h)
-        h = self.d[0](torch.cat([skips[-1], skips[-2]], 1))
-        for k in range(1, self.L - 1):
-            skip = skips[self.L - 2 - k]
-            h = self.d[k](torch.cat([up_like(h, skip), skip], 1))
+
+        h = getattr(self, f"rebnconv{self.depth - 1}d")(
+            torch.cat([skips[-1], skips[-2]], 1)
+        )
+        for j in range(self.depth - 2, 0, -1):
+            skip = skips[j - 1]
+            h = getattr(self, f"rebnconv{j}d")(
+                torch.cat([up_like(h, skip), skip], 1)
+            )
         return h + x0
 
 
 class RSUF(nn.Module):
     def __init__(self, i, mid, out):
         super().__init__()
-        self.cin = CBR(i, out)
-        self.e = nn.ModuleList([CBR(out, mid), CBR(mid, mid, 2), CBR(mid, mid, 4), CBR(mid, mid, 8)])
-        self.d = nn.ModuleList([CBR(2 * mid, mid, 4), CBR(2 * mid, mid, 2), CBR(2 * mid, out)])
+        self.rebnconvin = CBR(i, out)
+        self.rebnconv1 = CBR(out, mid)
+        self.rebnconv2 = CBR(mid, mid, 2)
+        self.rebnconv3 = CBR(mid, mid, 4)
+        self.rebnconv4 = CBR(mid, mid, 8)
+        self.rebnconv3d = CBR(2 * mid, mid, 4)
+        self.rebnconv2d = CBR(2 * mid, mid, 2)
+        self.rebnconv1d = CBR(2 * mid, out)
 
     def forward(self, x):
-        x0 = self.cin(x)
-        e1 = self.e[0](x0)
-        e2 = self.e[1](e1)
-        e3 = self.e[2](e2)
-        e4 = self.e[3](e3)
-        d3 = self.d[0](torch.cat([e4, e3], 1))
-        d2 = self.d[1](torch.cat([d3, e2], 1))
-        d1 = self.d[2](torch.cat([d2, e1], 1))
+        x0 = self.rebnconvin(x)
+        e1 = self.rebnconv1(x0)
+        e2 = self.rebnconv2(e1)
+        e3 = self.rebnconv3(e2)
+        e4 = self.rebnconv4(e3)
+        d3 = self.rebnconv3d(torch.cat([e4, e3], 1))
+        d2 = self.rebnconv2d(torch.cat([d3, e2], 1))
+        d1 = self.rebnconv1d(torch.cat([d2, e1], 1))
         return d1 + x0
 
 
@@ -69,30 +83,50 @@ class U2NetP(nn.Module):
     def __init__(self, cfg):
         super().__init__()
         self.cfg = cfg
-        c, m = cfg["ch"], cfg["mid"]
-        i, o = cfg["in_ch"], cfg["out_ch"]
-        self.s1, self.s2 = RSU(7, i, m, c), RSU(6, c, m, c)
-        self.s3, self.s4 = RSU(5, c, m, c), RSU(4, c, m, c)
-        self.s5, self.s6 = RSUF(c, m, c), RSUF(c, m, c)
-        self.t5 = RSUF(2 * c, m, c)
-        self.t4, self.t3 = RSU(4, 2 * c, m, c), RSU(5, 2 * c, m, c)
-        self.t2, self.t1 = RSU(6, 2 * c, m, c), RSU(7, 2 * c, m, c)
-        self.side = nn.ModuleList([nn.Conv2d(c, o, 3, padding=1) for _ in range(6)])
-        self.out = nn.Conv2d(6 * o, o, 1)
+        i, o, m, c = cfg["in_ch"], cfg["out_ch"], cfg["mid"], cfg["ch"]
+        self.stage1 = RSU(7, i, m, c)
+        self.pool12 = nn.MaxPool2d(2, 2, ceil_mode=True)
+        self.stage2 = RSU(6, c, m, c)
+        self.pool23 = nn.MaxPool2d(2, 2, ceil_mode=True)
+        self.stage3 = RSU(5, c, m, c)
+        self.pool34 = nn.MaxPool2d(2, 2, ceil_mode=True)
+        self.stage4 = RSU(4, c, m, c)
+        self.pool45 = nn.MaxPool2d(2, 2, ceil_mode=True)
+        self.stage5 = RSUF(c, m, c)
+        self.pool56 = nn.MaxPool2d(2, 2, ceil_mode=True)
+        self.stage6 = RSUF(c, m, c)
+        self.stage5d = RSUF(2 * c, m, c)
+        self.stage4d = RSU(4, 2 * c, m, c)
+        self.stage3d = RSU(5, 2 * c, m, c)
+        self.stage2d = RSU(6, 2 * c, m, c)
+        self.stage1d = RSU(7, 2 * c, m, c)
+        self.side1 = nn.Conv2d(c, o, 3, padding=1)
+        self.side2 = nn.Conv2d(c, o, 3, padding=1)
+        self.side3 = nn.Conv2d(c, o, 3, padding=1)
+        self.side4 = nn.Conv2d(c, o, 3, padding=1)
+        self.side5 = nn.Conv2d(c, o, 3, padding=1)
+        self.side6 = nn.Conv2d(c, o, 3, padding=1)
+        self.outconv = nn.Conv2d(6 * o, o, 1)
 
     def forward(self, x):
-        h1 = self.s1(x)
-        h2 = self.s2(pool(h1))
-        h3 = self.s3(pool(h2))
-        h4 = self.s4(pool(h3))
-        h5 = self.s5(pool(h4))
-        h6 = self.s6(pool(h5))
-        d5 = self.t5(torch.cat([up_like(h6, h5), h5], 1))
-        d4 = self.t4(torch.cat([up_like(d5, h4), h4], 1))
-        d3 = self.t3(torch.cat([up_like(d4, h3), h3], 1))
-        d2 = self.t2(torch.cat([up_like(d3, h2), h2], 1))
-        d1 = self.t1(torch.cat([up_like(d2, h1), h1], 1))
-        sides = [layer(x) for layer, x in zip(self.side, [d1, d2, d3, d4, d5, h6])]
-        sides = [sides[0]] + [up_like(s, sides[0]) for s in sides[1:]]
-        fused = self.out(torch.cat(sides, 1))
+        h1 = self.stage1(x)
+        h2 = self.stage2(self.pool12(h1))
+        h3 = self.stage3(self.pool23(h2))
+        h4 = self.stage4(self.pool34(h3))
+        h5 = self.stage5(self.pool45(h4))
+        h6 = self.stage6(self.pool56(h5))
+        d5 = self.stage5d(torch.cat([up_like(h6, h5), h5], 1))
+        d4 = self.stage4d(torch.cat([up_like(d5, h4), h4], 1))
+        d3 = self.stage3d(torch.cat([up_like(d4, h3), h3], 1))
+        d2 = self.stage2d(torch.cat([up_like(d3, h2), h2], 1))
+        d1 = self.stage1d(torch.cat([up_like(d2, h1), h1], 1))
+        sides = [
+            self.side1(d1),
+            up_like(self.side2(d2), d1),
+            up_like(self.side3(d3), d1),
+            up_like(self.side4(d4), d1),
+            up_like(self.side5(d5), d1),
+            up_like(self.side6(h6), d1),
+        ]
+        fused = self.outconv(torch.cat(sides, 1))
         return [torch.sigmoid(fused)] + [torch.sigmoid(s) for s in sides]

@@ -31,3 +31,14 @@
 | reference | The paper gives detailed architecture for DocScanner-B. The released model is DocScanner-L, so use its configuration as the local reference; the paper does not give full T/L configurations. |
 | decided | Follow the released rectification model: 1/8-resolution flow state, warp the full encoder feature map, and give the update module displacement from identity. |
 | did | Added the configurable DocScanner-L rectifier and U2NetP localizer. |
+
+### 05 · `infer: load pretrained weights and rectify one image`
+
+| | Notes |
+|---|---|
+| weights | The [official DocScanner README](https://github.com/fh2019ustc/DocScanner/) links to the [pretrained weights on Google Drive](https://drive.google.com/drive/folders/1W1_DJU8dfEh6FqDYqFQ7ypR38Z8c5r4D). |
+| did | Added `inference.py` with three required flags: `--seg`, `--rec` and `--image`. It reads `seg.json` and `rec.json`, then saves `<image>_rec.png` under `rectified/`. |
+| decided | Keep downloaded checkpoint files out of Git and leave inference outputs under `rectified/` trackable. |
+| mistake | I did not plan for checkpoint-key compatibility when defining the models in 04. Loading the downloaded weights required changing the existing `Res`/`Enc`, `Rec`, `RFG`/`GRU`, and `CBR`/`RSU`/`RSUF`/`U2NetP` class and `forward` definitions in `encoder.py`, `rec.py`, `update.py` and `seg.py`. I should have planned this with the models. |
+| names | Rec now follows the checkpoint hierarchy `fnet` (`conv1`, `layer1`–`layer3`, `conv2`) and `update_block` (`encoder` with `convc1`, `convc2`, `convf1`, `convf2`, `conv`; `gru` with `convz1`–`convq2`; `flow_head`; `mask`). U2NetP uses `stage1`–`stage6`, `stage5d`–`stage1d`, `rebnconv*`, `side1`–`side6` and `outconv`. |
+| checked | Both checkpoints loaded strictly on CPU. The CLI saved `rectified/2_661_2-pr_Page_011-YU20001_rec.png` (448 × 448) from a downloaded image. |
