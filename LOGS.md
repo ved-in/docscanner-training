@@ -42,3 +42,12 @@
 | mistake | I did not plan for checkpoint-key compatibility when defining the models in 04. Loading the downloaded weights required changing the existing `Res`/`Enc`, `Rec`, `RFG`/`GRU`, and `CBR`/`RSU`/`RSUF`/`U2NetP` class and `forward` definitions in `encoder.py`, `rec.py`, `update.py` and `seg.py`. I should have planned this with the models. |
 | names | Rec now follows the checkpoint hierarchy `fnet` (`conv1`, `layer1`–`layer3`, `conv2`) and `update_block` (`encoder` with `convc1`, `convc2`, `convf1`, `convf2`, `conv`; `gru` with `convz1`–`convq2`; `flow_head`; `mask`). U2NetP uses `stage1`–`stage6`, `stage5d`–`stage1d`, `rebnconv*`, `side1`–`side6` and `outconv`. |
 | checked | Both checkpoints loaded strictly on CPU. The CLI saved `rectified/2_661_2-pr_Page_011-YU20001_rec.png` (448 × 448) from a downloaded image. |
+
+### 06 · `viz: inspect pretrained inference`
+
+| | Notes |
+|---|---|
+| did | Added `notebooks/02_visualize_pretrained_inference.ipynb` with hardcoded paths for `pretrained_weights/DocScanner-L.pth` and `pretrained_weights/seg.pth`, and the DocScanner-L architecture. It shows the input, mask, masked input and rectified output for four seed-0 images from `data/img/`. |
+| note | The notebook locates the project root when run with `notebooks/` as the working directory, so its local imports and hardcoded data/weight paths resolve. |
+| checked | Executed the notebook with the project kernel on CPU; all four sample rows rendered. |
+| planned | Compare the pretrained mask with the dataset mask on the same images, then inspect how each affects rectification. |
