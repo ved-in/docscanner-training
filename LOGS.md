@@ -51,3 +51,13 @@
 | note | The notebook locates the project root when run with `notebooks/` as the working directory, so its local imports and hardcoded data/weight paths resolve. |
 | checked | Executed the notebook with the project kernel on CPU; all four sample rows rendered. |
 | planned | Compare the pretrained mask with the dataset mask on the same images, then inspect how each affects rectification. |
+
+### 07 · `loss: add segmentation and rectification losses`
+
+| | Notes |
+|---|---|
+| did | Added BCE for the fused segmentation mask and six side outputs, plus the weighted multi-iteration Rec objective with L1 and line-consistency terms. |
+| decided | Use mean L1 over both flow channels and all pixels. Compute line consistency by sampling the forward map at predicted backward-map coordinates, then averaging population variances along rows and columns. The paper does not specify these reductions or the sampling padding; use border padding. |
+| decided | Use the paper's $\lambda=0.85$ and $\alpha=0.5$ for the 12 Rec predictions. |
+| checked | On CPU with `split="all"`, `augment=False`, seed 0, and indices 0–3, mean `L_line(GT)=0.084728 px²`, `L_line(identity)=906.532 px²`, and `L1(identity, GT)=32.020 px`. The line-loss gradient was finite (norm 0.84162 for index 0). |
+| checked | On index 0 (`2_470_3-pr_Page_389-Gnl0001.png`) with the downloaded weights and no optimizer step, Seg produced 7 outputs (BCE 7.23495); Rec produced 12 flows (total loss 33.92387, final L1 1.64682 px, line loss 3.34054 px²). Backpropagation through each objective gave finite parameter gradients. |
