@@ -61,3 +61,17 @@
 | decided | Use the paper's $\lambda=0.85$ and $\alpha=0.5$ for the 12 Rec predictions. |
 | checked | On CPU with `split="all"`, `augment=False`, seed 0, and indices 0–3, mean `L_line(GT)=0.084728 px²`, `L_line(identity)=906.532 px²`, and `L1(identity, GT)=32.020 px`. The line-loss gradient was finite (norm 0.84162 for index 0). |
 | checked | On index 0 (`2_470_3-pr_Page_389-Gnl0001.png`) with the downloaded weights and no optimizer step, Seg produced 7 outputs (BCE 7.23495); Rec produced 12 flows (total loss 33.92387, final L1 1.64682 px, line loss 3.34054 px²). Backpropagation through each objective gave finite parameter gradients. |
+
+### 08 · `viz: compare pretrained and dataset masks`
+
+| | Notes |
+|---|---|
+| reran | Compared the two segmentation masks on the four seed-0 notebook images and five additional inference images. Both pretrained models ran in eval mode on CPU; the dataset used `split="all"`, `augment=False`, and seed 0. Inputs were 288 × 288 and Rec used 12 updates. The predicted mask was thresholded at `tau=0.5`; the alternative was the corresponding `wc` mask from the dataset loader. |
+| samples | `2_661_2-pr_Page_011-YU20001`, `2_808_5-pp_Page_372-xQG0001`, `1_200_4-tc_Page_382-mcw0001`, `2_128_3-pp_Page_328-Dmp0001`, `1_509_6-pp_Page_285-iaT0001`, `1_141_6-pr_Page_359-x4i0001`, `2_194_2-tc_Page_356-gRy0001`, `264_7-pp_Page_002-neK0001`, `1_949_4-pr_Page_393-1te0001`. |
+| saw | Mean mask IoU against `wc` was 0.89276; two of nine samples were below 0.70 (0.6540 and 0.6205). The pretrained mask missed substantial page regions in some examples. |
+| checked | With the same Rec weights, mean flow L1 against BM was 7.93554 px using predicted masks and 6.83814 px using `wc` masks. Mean line loss was 32.85614 px² and 25.45896 px², respectively. The `wc` mask lowered flow L1 on 4/9 samples and line loss on 5/9, so its benefit varied by image. |
+| did | Added `notebooks/03_compare_pretrained_and_dataset_masks.ipynb` with mask overlays, both rectified outputs and per-image metrics for the nine samples. |
+| uses | Notebook 03 imports `line_loss` from `loss.py` for the line-consistency metric; it measures BM flow L1 directly from each final Rec flow. |
+| did | Ran `inference.py` on the five additional samples and saved their rectifications under `rectified/`. |
+| did | Saved `ref_imgs/segmentation_mask_comparison.png` to compare the input, predicted-mask rectification and `wc`-mask rectification for all nine samples. |
+| conclusion | The pretrained localizer gives poor masks on some of these examples, and using `wc` improved the mean rectification metrics. It did not improve every sample, so this check does not establish that the pretrained model is unusable or that `wc` is a universal replacement. |
