@@ -106,8 +106,8 @@ class Doc3D(Dataset):
         bm_path = self.root / "bm" / folder / f"{path.stem}.mat"
         bm = torch.from_numpy(load_bm(bm_path)).permute(2, 0, 1)[None]
         bm = resize(bm, self.size)[0]
-        # Resize the field, then convert its stored coordinates from the 448 grid to the training grid.
-        bm = bm * ((self.size - 1) / 447)
+        # Doc3D stores bm coordinates on MATLAB's 1-based pixel grid.
+        bm = (bm - 1) * ((self.size - 1) / 447)
 
         uv_path = self.root / "uv" / folder / f"{path.stem}.exr"
         uv = load_exr(uv_path)
@@ -115,7 +115,8 @@ class Doc3D(Dataset):
 
         # g maps distorted-image pixels back to the flat page, opposite to bm.
         # Convert normalized UV to image pixels, flipping v to match image-row direction.
-        g = np.stack((uv[..., 0], 1 - uv[..., 1]), axis=0) * 447
+        # The renderer scales uv by 448 and indexes pixels from 1; convert to zero-based image coordinates.
+        g = np.stack((uv[..., 0], 1 - uv[..., 1]), axis=0) * 448 - 1
         # UV is zero off the page, so fill before resizing to keep zeros from blending into page edges.
         nearest = distance_transform_edt(~valid, return_distances=False, return_indices=True)
         g = g[:, nearest[0], nearest[1]]

@@ -75,3 +75,12 @@
 | did | Ran `inference.py` on the five additional samples and saved their rectifications under `rectified/`. |
 | did | Saved `ref_imgs/segmentation_mask_comparison.png` to compare the input, predicted-mask rectification and `wc`-mask rectification for all nine samples. |
 | conclusion | The pretrained localizer gives poor masks on some of these examples, and using `wc` improved the mean rectification metrics. It did not improve every sample, so this check does not establish that the pretrained model is unusable or that `wc` is a universal replacement. |
+
+### 09 · `fix: convert Doc3D maps from 1-based coordinates`
+
+| | Notes |
+|---|---|
+| saw | The ground-truth unwarp already shown in notebook 01 had a small visual offset, so I inspected Doc3D's renderer implementation. |
+| found | Doc3D's renderer uses 1-based coordinates, scales `uv` by 448, and counts `v` from the bottom. Treating the maps as 0-based with scale 447 caused the roughly 2.3 px round-trip error. |
+| changed | Convert `bm` and `uv` maps to the loader's 288-pixel coordinate frame using the renderer's indexing convention. |
+| reran | Fresh CPU comparison of the committed loader before this fix and the corrected loader, with seed 0, `rec/train`, augmentation off, size 288, and the first four samples (`2_470_3-pr_Page_389-Gnl0001`, `54_4-pr_Page_196-chF0001`, `1_365_4-pr_Page_215-7Ic0001`, `2_550_2-pp_Page_615-82h0001`). With the loader's current resize and nearest-fill behavior, before→after was: round-trip median/p95 1.908397/2.356925→0.001697/0.012063 px; `L_line(GT)` 0.084728/0.062317 px²; `L_line(identity)` 906.532/910.593 px²; `L1(identity, GT)` 32.020069/32.013645 px. |
