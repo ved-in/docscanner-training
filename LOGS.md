@@ -84,3 +84,11 @@
 | found | Doc3D's renderer uses 1-based coordinates, scales `uv` by 448, and counts `v` from the bottom. Treating the maps as 0-based with scale 447 caused the roughly 2.3 px round-trip error. |
 | changed | Convert `bm` and `uv` maps to the loader's 288-pixel coordinate frame using the renderer's indexing convention. |
 | reran | Fresh CPU comparison of the committed loader before this fix and the corrected loader, with seed 0, `rec/train`, augmentation off, size 288, and the first four samples (`2_470_3-pr_Page_389-Gnl0001`, `54_4-pr_Page_196-chF0001`, `1_365_4-pr_Page_215-7Ic0001`, `2_550_2-pp_Page_615-82h0001`). With the loader's current resize and nearest-fill behavior, before→after was: round-trip median/p95 1.908397/2.356925→0.001697/0.012063 px; `L_line(GT)` 0.084728/0.062317 px²; `L_line(identity)` 906.532/910.593 px²; `L1(identity, GT)` 32.020069/32.013645 px. |
+
+### 10 · `train: record unresolved Rec training details`
+
+| | Notes |
+|---|---|
+| open | The paper and released inference code do not specify the Rec optimizer details, weight decay, gradient clipping, the warm-up starting rate, or the learning-rate schedule after its peak. |
+| known | The paper describes a 560,000-iteration run with a 27,000-step warm-up. The local subset calls for a shorter run, but the missing optimizer and schedule choices still need to be settled. |
+| status | The training settings remain open at this stage; no training code or configuration has been added. |
