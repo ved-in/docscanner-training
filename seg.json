@@ -5,5 +5,19 @@
     "mid": 16,
     "ch": 64,
     "tau": 0.5
+  },
+  "data": {
+    "root": "data",
+    "val": 0.02,
+    "seed": 0,
+    "workers": 0
+  },
+  "train": {
+    "out": "runs/seg",
+    "batch_size": 32,
+    "epochs": 45,
+    "decay_epoch": 30,
+    "lr": 0.0001,
+    "print_every": 1
   }
 }

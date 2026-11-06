@@ -12,5 +12,24 @@
     "gru": [[1, 5], [5, 1]],
     "hf": 320,
     "hm": 288
+  },
+  "data": {
+    "root": "data",
+    "val": 0.02,
+    "seed": 0,
+    "workers": 0
+  },
+  "train": {
+    "out": "runs/rec",
+    "batch_size": 12,
+    "iters": 2000,
+    "warmup": 50,
+    "lr": 0.0001,
+    "weight_decay": 0.00001,
+    "clip_grad": 1.0,
+    "lam": 0.85,
+    "alpha": 0.5,
+    "val_every": 100,
+    "log_every": 10
   }
 }

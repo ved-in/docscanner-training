@@ -92,3 +92,13 @@
 | open | The paper and released inference code do not specify the Rec optimizer details, weight decay, gradient clipping, the warm-up starting rate, or the learning-rate schedule after its peak. |
 | known | The paper describes a 560,000-iteration run with a 27,000-step warm-up. The local subset calls for a shorter run, but the missing optimizer and schedule choices still need to be settled. |
 | status | The training settings remain open at this stage; no training code or configuration has been added. |
+
+### 11 · `train: add loops after Claude review of training choices`
+
+| | Notes |
+|---|---|
+| consulted | Asked Claude to review the open Rec training details against the paper and released code. It pointed out RAFT-like elements in the recurrent flow updates, motion features, separable ConvGRU, convex upsampling, and detached flow state. This is an architectural analogy, not evidence of shared provenance. |
+| decided | Compared RAFT training settings as a source of ideas for the local Rec trainer. It uses AdamW (epsilon 1e-8), weight decay 1e-5, global gradient-norm clipping at 1.0, and a linear `OneCycleLR`. These are local choices, not settings established by DocScanner's paper or inference code. |
+| configured | Rec uses a local 2,000-step run, 50 warm-up steps, peak learning rate 1e-4, batch size 12, validation every 100 steps, lambda 0.85, and alpha 0.5. The schedule starts at 4e-6, reaches 1e-4 at step 50, and falls to 4e-10 at step 2,000. Seg uses Adam at 1e-4 for 45 epochs and decays after epoch 30. Both models start from random initialization and use the seeded 2% validation split. |
+| did | Added `train.py` with separate Seg and Rec loops (`python train.py seg` or `python train.py rec`). It logs metrics to CSV and saves the best validation checkpoint. A non-empty output directory is left untouched; use a fresh `train.out` for another run. |
+| checked | Fresh CPU smoke runs used the four samples listed in 09, a 25% validation split, batch size 2, and no workers. Seg ran one epoch (train loss 4.793770, validation IoU 0.0000); Rec ran four steps with two warm-up steps (final train loss 1147.591, L1 32.526 px, line loss 320.482 px²; validation losses 1119.241 at step 2 and 1133.142 at step 4). Both checkpoints loaded strictly through `inference.py`. These tiny runs check the loops and checkpoint format, not model quality. |
