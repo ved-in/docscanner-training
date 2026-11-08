@@ -1,5 +1,6 @@
 huggingface_hub[hf_xet]>=0.32.0
-torch
+--extra-index-url https://download.pytorch.org/whl/rocm7.2
+torch==2.11.0+rocm7.2
 numpy
 opencv-python
 h5py

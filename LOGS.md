@@ -102,3 +102,14 @@
 | configured | Rec uses a local 2,000-step run, 50 warm-up steps, peak learning rate 1e-4, batch size 12, validation every 100 steps, lambda 0.85, and alpha 0.5. The schedule starts at 4e-6, reaches 1e-4 at step 50, and falls to 4e-10 at step 2,000. Seg uses Adam at 1e-4 for 45 epochs and decays after epoch 30. Both models start from random initialization and use the seeded 2% validation split. |
 | did | Added `train.py` with separate Seg and Rec loops (`python train.py seg` or `python train.py rec`). It logs metrics to CSV and saves the best validation checkpoint. A non-empty output directory is left untouched; use a fresh `train.out` for another run. |
 | checked | Fresh CPU smoke runs used the four samples listed in 09, a 25% validation split, batch size 2, and no workers. Seg ran one epoch (train loss 4.793770, validation IoU 0.0000); Rec ran four steps with two warm-up steps (final train loss 1147.591, L1 32.526 px, line loss 320.482 px²; validation losses 1119.241 at step 2 and 1133.142 at step 4). Both checkpoints loaded strictly through `inference.py`. These tiny runs check the loops and checkpoint format, not model quality. |
+
+### 12 · `env: use Python 3.12 and PyTorch ROCm 7.2`
+
+| | Notes |
+|---|---|
+| did | Added `.python-version` and pinned `torch==2.11.0+rocm7.2` in `requirements.txt`. Created the ignored `.venv` with `uv` and installed the project requirements. |
+| checked | Python 3.12.16, PyTorch 2.11.0+rocm7.2, and HIP 7.2.26015 are installed; dependency checks and the earlier Seg/Rec CPU forward and backward smoke checks passed. |
+| checked | With `HSA_OVERRIDE_GFX_VERSION=11.0.0` (as in [this Radeon 780M ROCm report on Reddit](https://www.reddit.com/r/frigate_nvr/comments/1i4hs4w)), one batch-1 Seg and Rec optimizer step on a Doc3D sample completed. The inference pipeline also completed with finite outputs. |
+| hypothesis | The weaker predictions on examples 4 and 8 may be related to their tighter document framing. Rec predicts a dense coordinate mapping for the pixels, and a zoomed-in view may provide less surrounding page context for estimating that mapping. This explanation has not been tested. |
+| decided | Run GPU processes for the Radeon 780M with `HSA_OVERRIDE_GFX_VERSION=11.0.0`. |
+
