@@ -113,3 +113,12 @@
 | hypothesis | The weaker predictions on examples 4 and 8 may be related to their tighter document framing. Rec predicts a dense coordinate mapping for the pixels, and a zoomed-in view may provide less surrounding page context for estimating that mapping. This explanation has not been tested. |
 | decided | Run GPU processes for the Radeon 780M with `HSA_OVERRIDE_GFX_VERSION=11.0.0`. |
 
+### 13 · `bench: compare CPU and ROCm performance`
+
+| | Notes |
+|---|---|
+| did | Added `notebooks/04_benchmark_cpu_vs_rocm.ipynb` to time pretrained inference and Seg/Rec training updates on CPU and ROCm. |
+| configured | Sets `HSA_OVERRIDE_GFX_VERSION=11.0.0` before importing PyTorch. Uses the downloaded pretrained weights, the first seed-0 inference image, and the first 25 training samples in order. Training uses batch size 1, one warm-up update, then 25 measured updates per model and device; CPU thread settings stay unchanged. Rec uses its configured 12 iterations. The notebook reports per-update timing, total time, throughput, and CPU/GPU speedup; it saves no checkpoints or benchmark files. |
+| ran | I ran the benchmark with PyTorch 2.11.0+rocm7.2, 8 CPU threads, and the AMD Radeon 780M. Inference median CPU/GPU time was 0.4772/0.2879 s (1.66×). Seg's 25-update segment took 12.761/5.407 s (2.36×); Rec's took 25.511/14.353 s (1.78×). Throughput was 1.96/4.62 Seg samples/s and 0.98/1.74 Rec samples/s (CPU/GPU). |
+| observed | Losses decreased over the segment and were similar across devices: Seg CPU 5.018159→3.100976, GPU 5.018154→3.134279; Rec CPU 6458.459961→3607.383057, GPU 6458.460449→3634.629395. |
+
