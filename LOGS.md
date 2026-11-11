@@ -132,3 +132,11 @@
 | decided | Use CPU for local training and preflight. |
 | did | Added `train.device` to both JSON files and used it in the Seg and Rec training loops and `--check`. Both local configs set it to `cpu`. |
 
+### 15 · `train: separate ROCm checks for Seg and Rec`
+
+| | Notes |
+|---|---|
+| clarified | The earlier Seg and Rec checks were bundled into one command, so the result did not isolate which model failed. I reran them separately with `HSA_OVERRIDE_GFX_VERSION=11.0.0`. |
+| observed | Rec's configured batch check passed on ROCm (batch size 12, loss 1386.1742). The full Rec run is ongoing: its CSV had reached step 690 of 2,000 at the latest check. Intermittent MIOpen timing warnings have appeared, but the run has continued; successful completion is not yet confirmed. |
+| observed | Seg's configured batch check failed in MIOpen with an invalid elapsed-time error and no suitable convolution algorithm (`miopenStatusUnknownError`). ROCm is currently usable for this Rec run, but not for Seg at its configured batch size. |
+

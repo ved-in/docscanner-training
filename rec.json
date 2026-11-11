@@ -21,7 +21,7 @@
   },
   "train": {
     "out": "runs/rec",
-    "device": "cpu",
+    "device": "cuda",
     "batch_size": 12,
     "iters": 2000,
     "warmup": 50,
@@ -30,7 +30,7 @@
     "clip_grad": 1.0,
     "lam": 0.85,
     "alpha": 0.5,
-    "val_every": 100,
-    "log_every": 10
+    "val_every": 10,
+    "log_every": 1
   }
 }

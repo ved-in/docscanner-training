@@ -18,6 +18,7 @@ __pycache__/
 /eval_docunet/eval/
 
 # Checkpoints and generated inference output
+/runs/**/train.csv
 /runs/**/*.pth
 /runs/**/*.pt
 /runs/**/*.ckpt
