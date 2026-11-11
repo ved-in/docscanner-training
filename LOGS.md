@@ -140,3 +140,10 @@
 | observed | Rec's configured batch check passed on ROCm (batch size 12, loss 1386.1742). The full Rec run is ongoing: its CSV had reached step 690 of 2,000 at the latest check. Intermittent MIOpen timing warnings have appeared, but the run has continued; successful completion is not yet confirmed. |
 | observed | Seg's configured batch check failed in MIOpen with an invalid elapsed-time error and no suitable convolution algorithm (`miopenStatusUnknownError`). ROCm is currently usable for this Rec run, but not for Seg at its configured batch size. |
 
+### 16 · `viz: inspect training results`
+
+| | Notes |
+|---|---|
+| did | Added `notebooks/05_results.ipynb` with training curves and qualitative rectifications after Rec updates 1, 2, 4, 8, and 12. It reports mean flow L1 and line loss over four samples from the configured validation split. |
+| uses | Loads the best Seg and Rec checkpoints from `runs/seg` and `runs/rec`. |
+
