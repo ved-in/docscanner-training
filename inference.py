@@ -50,8 +50,19 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--seg", required=True, help="segmentation weights")
     parser.add_argument("--rec", required=True, help="rectification weights")
-    parser.add_argument("--image", required=True, help="image to rectify")
+    parser.add_argument("--image", required=True, help="image file or folder of images to rectify")
     args = parser.parse_args()
+
+    image_path = Path(args.image)
+    if image_path.is_dir():
+        images = sorted(
+            path for path in image_path.iterdir()
+            if path.is_file() and path.suffix.lower() in {".png", ".jpg", ".jpeg"}
+        )
+        if not images:
+            parser.error(f"No PNG or JPEG images found in {image_path}")
+    else:
+        images = [image_path]
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     seg = U2NetP(load("seg.json")).to(device).eval()
@@ -59,14 +70,16 @@ def main():
     load_weights(seg, args.seg)
     load_weights(rec, args.rec)
 
-    with Image.open(args.image) as source:
-        image = np.asarray(source.convert("RGB"), dtype=np.float32) / 255
-    _, _, rectified = predict(image, seg, rec, device)
-    output = cv2.cvtColor((rectified * 255).astype(np.uint8), cv2.COLOR_RGB2BGR)
-    output_path = Path(__file__).resolve().parent / "rectified" / f"{Path(args.image).stem}_rec.png"
-    output_path.parent.mkdir(exist_ok=True)
-    cv2.imwrite(str(output_path), output)
-    print(f"Saved {output_path}")
+    output_dir = Path(__file__).resolve().parent / "rectified"
+    output_dir.mkdir(exist_ok=True)
+    for image_path in images:
+        with Image.open(image_path) as source:
+            image = np.asarray(source.convert("RGB"), dtype=np.float32) / 255
+        _, _, rectified = predict(image, seg, rec, device)
+        output = cv2.cvtColor((rectified * 255).astype(np.uint8), cv2.COLOR_RGB2BGR)
+        output_path = output_dir / f"{image_path.stem}_rec.png"
+        cv2.imwrite(str(output_path), output)
+        print(f"Saved {output_path}")
 
 
 if __name__ == "__main__":

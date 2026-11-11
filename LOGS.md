@@ -147,3 +147,9 @@
 | did | Added `notebooks/05_results.ipynb` with training curves and qualitative rectifications after Rec updates 1, 2, 4, 8, and 12. It reports mean flow L1 and line loss over four samples from the configured validation split. |
 | uses | Loads the best Seg and Rec checkpoints from `runs/seg` and `runs/rec`. |
 
+### 17 · `infer: process an image folder`
+
+| | Notes |
+|---|---|
+| did | Extended `inference.py` so `--image` accepts one image or a folder. Folder inputs process PNG and JPEG files in sorted order and save each rectified image under `rectified/`; single-image usage is unchanged. |
+
