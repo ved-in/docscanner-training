@@ -33,14 +33,70 @@ def make_loaders(cfg, mode):
     return train_loader, val_loader
 
 
-def make_output(cfg):
+def make_output(cfg, resume=False):
     out = Path(cfg["train"]["out"])
     if not out.is_absolute():
         out = ROOT / out
-    if out.exists() and any(out.iterdir()):
+    if out.exists() and any(out.iterdir()) and not resume:
         raise FileExistsError(f"{out} is not empty; choose a new train.out to keep previous run files")
     out.mkdir(parents=True, exist_ok=True)
     return out
+
+
+def training_log_path(out, resume):
+    if not resume:
+        return out / "train.csv"
+    path = out / "train_resume.csv"
+    suffix = 2
+    while path.exists():
+        path = out / f"train_resume_{suffix}.csv"
+        suffix += 1
+    return path
+
+
+def save_checkpoint(path, state):
+    temp_path = path.with_suffix(".tmp")
+    torch.save(state, temp_path)
+    temp_path.replace(path)
+
+
+def checkpoint_state(model, optimizer, scheduler, **progress):
+    return {
+        "model": model.state_dict(),
+        "optimizer": optimizer.state_dict(),
+        "scheduler": scheduler.state_dict(),
+        **progress,
+    }
+
+
+def load_resume(out, mode, model, optimizer, scheduler, total_steps):
+    path = out / "last.pth"
+    if not path.is_file():
+        path = out / "best.pth"
+    if not path.is_file():
+        raise FileNotFoundError(f"No checkpoint to resume in {out}")
+
+    checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+    model.load_state_dict(checkpoint["model"])
+    progress_key = "step" if mode == "rec" else "epoch"
+    progress = checkpoint.get(progress_key, 0)
+    if progress > total_steps:
+        raise ValueError(f"checkpoint {progress_key} {progress} exceeds configured total {total_steps}")
+
+    if "optimizer" in checkpoint and "scheduler" in checkpoint:
+        optimizer.load_state_dict(checkpoint["optimizer"])
+        scheduler.load_state_dict(checkpoint["scheduler"])
+    else:
+        # Old best checkpoints lack optimizer state. Restore the LR position, but reset
+        # the optimizer moments.
+        schedule_steps = min(progress, total_steps - 1) if mode == "rec" else progress
+        for _ in range(schedule_steps):
+            optimizer.step()
+            scheduler.step()
+        print(f"{path.name} has no optimizer state; restarting optimizer at {progress_key} {progress}")
+
+    print(f"resumed from {path} at {progress_key} {progress}")
+    return checkpoint, progress
 
 
 @torch.no_grad()
@@ -56,20 +112,35 @@ def validate_seg(model, loader, device, threshold):
     return intersection / union
 
 
-def train_seg(cfg):
+def train_seg(cfg, resume=False):
     settings = cfg["train"]
     device = torch.device(settings["device"])
     train_loader, val_loader = make_loaders(cfg, "seg")
     model = U2NetP(cfg["model"]).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=settings["lr"])
     scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=settings["decay_epoch"], gamma=0.1)
-    out = make_output(cfg)
+    out = make_output(cfg, resume)
     best_iou = -1
+    start_epoch = 0
+    if resume:
+        checkpoint, start_epoch = load_resume(
+            out, "seg", model, optimizer, scheduler, settings["epochs"]
+        )
+        best_iou = checkpoint.get("best_iou", checkpoint.get("val_iou", -1))
+        if start_epoch == settings["epochs"]:
+            print("Seg training is already complete")
+            return
+    else:
+        save_checkpoint(out / "last.pth", checkpoint_state(
+            model, optimizer, scheduler, epoch=0, best_iou=best_iou
+        ))
 
-    with (out / "train.csv").open("w", newline="") as f:
+    log_path = training_log_path(out, resume)
+    print(f"training log: {log_path}")
+    with log_path.open("w", newline="") as f:
         log = csv.writer(f)
         log.writerow(["epoch", "loss", "val_iou", "lr"])
-        for epoch in range(settings["epochs"]):
+        for epoch in range(start_epoch, settings["epochs"]):
             model.train()
             lr = optimizer.param_groups[0]["lr"]
             loss_sum = 0
@@ -92,9 +163,16 @@ def train_seg(cfg):
             print(f"epoch {epoch + 1}/{settings['epochs']} loss {mean_loss:.4f} val IoU {val_iou:.4f}")
             log.writerow([epoch + 1, mean_loss, val_iou, lr])
             f.flush()
-            if val_iou > best_iou:
+            is_best = val_iou > best_iou
+            if is_best:
                 best_iou = val_iou
-                torch.save({"model": model.state_dict(), "epoch": epoch + 1, "val_iou": val_iou}, out / "best.pth")
+            state = checkpoint_state(
+                model, optimizer, scheduler,
+                epoch=epoch + 1, val_iou=val_iou, best_iou=best_iou,
+            )
+            if is_best:
+                save_checkpoint(out / "best.pth", state)
+            save_checkpoint(out / "last.pth", state)
 
 
 @torch.no_grad()
@@ -115,7 +193,7 @@ def validate_rec(model, loader, device, lam, alpha):
     return loss_sum / count, l1_sum / count, line_sum / count
 
 
-def train_rec(cfg):
+def train_rec(cfg, resume=False):
     settings = cfg["train"]
     device = torch.device(settings["device"])
     train_loader, val_loader = make_loaders(cfg, "rec")
@@ -129,12 +207,24 @@ def train_rec(cfg):
         cycle_momentum=False,
         anneal_strategy="linear",
     )
-    out = make_output(cfg)
+    out = make_output(cfg, resume)
     best_loss = float("inf")
     step = 0
     window = np.zeros(3)
+    if resume:
+        checkpoint, step = load_resume(out, "rec", model, optimizer, scheduler, settings["iters"])
+        best_loss = checkpoint.get("best_loss", checkpoint.get("val_loss", float("inf")))
+        if step == settings["iters"]:
+            print("Rec training is already complete")
+            return
+    else:
+        save_checkpoint(out / "last.pth", checkpoint_state(
+            model, optimizer, scheduler, step=0, best_loss=best_loss
+        ))
 
-    with (out / "train.csv").open("w", newline="") as f:
+    log_path = training_log_path(out, resume)
+    print(f"training log: {log_path}")
+    with log_path.open("w", newline="") as f:
         log = csv.writer(f)
         log.writerow(["step", "loss", "l1", "line", "lr"])
         while step < settings["iters"]:
@@ -165,9 +255,16 @@ def train_rec(cfg):
                         model, val_loader, device, settings["lam"], settings["alpha"]
                     )
                     print(f"  validation: loss {val_loss:.3f}, L1 {val_l1:.3f}, line {val_line:.3f}")
-                    if val_loss < best_loss:
+                    is_best = val_loss < best_loss
+                    if is_best:
                         best_loss = val_loss
-                        torch.save({"model": model.state_dict(), "step": step, "val_loss": val_loss}, out / "best.pth")
+                    state = checkpoint_state(
+                        model, optimizer, scheduler,
+                        step=step, val_loss=val_loss, best_loss=best_loss,
+                    )
+                    if is_best:
+                        save_checkpoint(out / "best.pth", state)
+                    save_checkpoint(out / "last.pth", state)
                 if step == settings["iters"]:
                     break
 
@@ -210,6 +307,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=("seg", "rec"))
     parser.add_argument("--check", action="store_true", help="run one update at the configured batch size")
+    parser.add_argument("--resume", action="store_true", help="resume from last.pth or best.pth in train.out")
     args = parser.parse_args()
     mode = args.mode
     with (ROOT / f"{mode}.json").open() as f:
@@ -220,12 +318,14 @@ def main():
     np.random.seed(seed)
     torch.manual_seed(seed)
 
+    if args.check and args.resume:
+        parser.error("--check and --resume cannot be used together")
     if args.check:
         check_batch(cfg, mode)
     elif mode == "seg":
-        train_seg(cfg)
+        train_seg(cfg, args.resume)
     else:
-        train_rec(cfg)
+        train_rec(cfg, args.resume)
 
 
 if __name__ == "__main__":

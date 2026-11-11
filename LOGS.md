@@ -153,3 +153,11 @@
 |---|---|
 | did | Extended `inference.py` so `--image` accepts one image or a folder. Folder inputs process PNG and JPEG files in sorted order and save each rectified image under `rectified/`; single-image usage is unchanged. |
 
+### 18 · `train: resume from checkpoints`
+
+| | Notes |
+|---|---|
+| did | Added `--resume` for Seg and Rec. An initial `last.pth` is written at startup and refreshed at each validation with model, optimizer, scheduler, and progress state; `best.pth` remains the best inference checkpoint. Checkpoint writes use a temporary file before replacement. |
+| logs | Resumed segments write to separate `train_resume*.csv` files, keeping earlier training rows intact; notebook 05 plots all training CSV segments. |
+| note | The active Rec run predates this change and has only a model-and-step checkpoint. It can resume the weights and scheduler position, but its optimizer state is unavailable and will restart. Data-loader state is not saved. |
+
