@@ -21,6 +21,7 @@
   },
   "train": {
     "out": "runs/rec",
+    "device": "cpu",
     "batch_size": 12,
     "iters": 2000,
     "warmup": 50,

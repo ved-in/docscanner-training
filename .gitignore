@@ -15,7 +15,7 @@ __pycache__/
 /eval_docunet/crop/
 /eval_docunet/original/
 /eval_docunet/scan/
-/eval_docunet/rectified/
+/eval_docunet/eval/
 
 # Checkpoints and generated inference output
 /runs/**/*.pth

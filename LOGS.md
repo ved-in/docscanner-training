@@ -122,3 +122,13 @@
 | ran | I ran the benchmark with PyTorch 2.11.0+rocm7.2, 8 CPU threads, and the AMD Radeon 780M. Inference median CPU/GPU time was 0.4772/0.2879 s (1.66×). Seg's 25-update segment took 12.761/5.407 s (2.36×); Rec's took 25.511/14.353 s (1.78×). Throughput was 1.96/4.62 Seg samples/s and 0.98/1.74 Rec samples/s (CPU/GPU). |
 | observed | Losses decreased over the segment and were similar across devices: Seg CPU 5.018159→3.100976, GPU 5.018154→3.134279; Rec CPU 6458.459961→3607.383057, GPU 6458.460449→3634.629395. |
 
+### 14 · `train: add configured-batch preflight`
+
+| | Notes |
+|---|---|
+| did | Added a `--check` option to `train.py` that runs one real optimizer update at the batch size in the selected JSON config without writing checkpoints or training logs. |
+| use | Run `.venv/bin/python train.py seg --check` and then the same command with `rec` to check each configured batch on the device in its JSON settings. |
+| observed | Repeated AMD GPU checks were inconsistent: identical settings sometimes passed and sometimes failed with memory, MIOpen, or GPU-hang errors. |
+| decided | Use CPU for local training and preflight. |
+| did | Added `train.device` to both JSON files and used it in the Seg and Rec training loops and `--check`. Both local configs set it to `cpu`. |
+

@@ -14,6 +14,7 @@
   },
   "train": {
     "out": "runs/seg",
+    "device": "cpu",
     "batch_size": 32,
     "epochs": 45,
     "decay_epoch": 30,

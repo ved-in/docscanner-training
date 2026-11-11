@@ -57,10 +57,10 @@ def validate_seg(model, loader, device, threshold):
 
 
 def train_seg(cfg):
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    settings = cfg["train"]
+    device = torch.device(settings["device"])
     train_loader, val_loader = make_loaders(cfg, "seg")
     model = U2NetP(cfg["model"]).to(device)
-    settings = cfg["train"]
     optimizer = torch.optim.Adam(model.parameters(), lr=settings["lr"])
     scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=settings["decay_epoch"], gamma=0.1)
     out = make_output(cfg)
@@ -116,10 +116,10 @@ def validate_rec(model, loader, device, lam, alpha):
 
 
 def train_rec(cfg):
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    settings = cfg["train"]
+    device = torch.device(settings["device"])
     train_loader, val_loader = make_loaders(cfg, "rec")
     model = Rec(cfg["model"]).to(device)
-    settings = cfg["train"]
     optimizer = torch.optim.AdamW(model.parameters(), lr=settings["lr"], weight_decay=settings["weight_decay"])
     scheduler = torch.optim.lr_scheduler.OneCycleLR(
         optimizer,
@@ -172,10 +172,46 @@ def train_rec(cfg):
                     break
 
 
+def check_batch(cfg, mode):
+    settings = cfg["train"]
+    device = torch.device(settings["device"])
+    train_loader, _ = make_loaders(cfg, mode)
+    model = U2NetP(cfg["model"]) if mode == "seg" else Rec(cfg["model"])
+    model = model.to(device)
+
+    if mode == "seg":
+        optimizer = torch.optim.Adam(model.parameters(), lr=settings["lr"])
+    else:
+        optimizer = torch.optim.AdamW(
+            model.parameters(), lr=settings["lr"], weight_decay=settings["weight_decay"]
+        )
+
+    batch = next(iter(train_loader))
+    image = batch["I"].to(device)
+    if mode == "seg":
+        loss = seg_loss(model(image), batch["M"].to(device))
+    else:
+        loss, _ = rec_loss(
+            model(image), batch["bm"].to(device), batch["g"].to(device),
+            settings["lam"], settings["alpha"],
+        )
+
+    optimizer.zero_grad(set_to_none=True)
+    loss.backward()
+    if mode == "rec":
+        torch.nn.utils.clip_grad_norm_(model.parameters(), settings["clip_grad"])
+    optimizer.step()
+    if device.type == "cuda":
+        torch.cuda.synchronize()
+    print(f"{mode} batch check passed on {device}: batch size {image.shape[0]}, loss {loss.item():.4f}")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=("seg", "rec"))
-    mode = parser.parse_args().mode
+    parser.add_argument("--check", action="store_true", help="run one update at the configured batch size")
+    args = parser.parse_args()
+    mode = args.mode
     with (ROOT / f"{mode}.json").open() as f:
         cfg = json.load(f)
 
@@ -183,10 +219,10 @@ def main():
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(seed)
 
-    if mode == "seg":
+    if args.check:
+        check_batch(cfg, mode)
+    elif mode == "seg":
         train_seg(cfg)
     else:
         train_rec(cfg)
