@@ -171,3 +171,13 @@
 | clarified | Loss and training notes explain the objectives, local reductions and schedule choices, validation metrics, and how resume handles older model-only checkpoints. Inference notes describe the sampling path from the 288-pixel flow to the original image. |
 | note | These are explanatory changes only; executable behavior is unchanged. |
 
+### 20 · `data/train: downloader options and training interruption handling`
+
+| | Notes |
+|---|---|
+| did | Updated the downloader to choose among `img`, `bm`, `wc`, `uv`, `alb`, and `dmap`; it marks `img`, `bm`, `wc`, and `uv` as the modalities used by DocScanner. A chunk can be selected by number, as an inclusive range such as `1-5`, or as `all` available chunks for the chosen modalities. |
+| changed | The script checks the archive list for the selected modalities and asks again when a number or range is unavailable. Extracted files go under `data/<modality>/<chunk>`. |
+| investigated | Repeated isolated three-update Seg runs on the Radeon 780M with ROCm 7.2, `HSA_OVERRIDE_GFX_VERSION=11.0.0`, 288×288 inputs, and no data-loader workers. Batch 1 passed; batch 4 passed once and failed twice; batches 5, 6, 7, 12, and 16 failed in MIOpen; batch 8 timed out during MIOpen setup. No attempt reported out-of-memory, and no reliable maximum batch size was established. Temporary test files were removed. |
+| clarified | MIOpen's “No suitable algorithm” means it could not find or run a usable convolution algorithm for that configuration at that time; it does not by itself show that the Seg operation is unsupported. See [MIOpen convolution documentation](https://rocm.docs.amd.com/projects/MIOpen/en/latest/doxygen/html/group__convolutions.html). Use CPU for local Seg training. |
+| added | Ctrl+C requests a graceful stop: Seg completes its current batch and validates the partial epoch; Rec completes its current iteration and validates. Both refresh `last.pth`, update `best.pth` only when validation improves, then exit. DataLoader workers ignore SIGINT while the trainer finishes. |
+

@@ -21,6 +21,7 @@ import argparse
 import csv
 import json
 import random
+import signal
 from pathlib import Path
 
 import numpy as np
@@ -33,6 +34,12 @@ from model import Rec, U2NetP
 
 
 ROOT = Path(__file__).resolve().parent
+stop_requested = False
+
+
+def ignore_sigint_in_worker(_):
+    # Ctrl+C reaches the whole process group; let the trainer finish and save.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
 
 
 def make_loaders(cfg, mode):
@@ -46,8 +53,14 @@ def make_loaders(cfg, mode):
     val_set = Doc3D(root, mode, "val", augment=False, val=data["val"], seed=data["seed"])
     batch_size = cfg["train"]["batch_size"]
     workers = data["workers"]
-    train_loader = DataLoader(train_set, batch_size=batch_size, shuffle=True, num_workers=workers)
-    val_loader = DataLoader(val_set, batch_size=batch_size, shuffle=False, num_workers=workers)
+    train_loader = DataLoader(
+        train_set, batch_size=batch_size, shuffle=True, num_workers=workers,
+        worker_init_fn=ignore_sigint_in_worker,
+    )
+    val_loader = DataLoader(
+        val_set, batch_size=batch_size, shuffle=False, num_workers=workers,
+        worker_init_fn=ignore_sigint_in_worker,
+    )
     return train_loader, val_loader
 
 
@@ -186,6 +199,8 @@ def train_seg(cfg, resume=False):
                 batches += 1
                 if settings["print_every"] and batches % settings["print_every"] == 0:
                     print(f"epoch {epoch + 1} batch {batches}: loss {loss.item():.4f}")
+                if stop_requested:
+                    break
 
             val_iou = validate_seg(model, val_loader, device, cfg["model"]["tau"])
             scheduler.step()
@@ -203,6 +218,9 @@ def train_seg(cfg, resume=False):
             if is_best:
                 save_checkpoint(out / "best.pth", state)
             save_checkpoint(out / "last.pth", state)
+            if stop_requested:
+                print(f"stopped after epoch {epoch + 1}; checkpoint saved to {out}")
+                break
 
 
 @torch.no_grad()
@@ -287,7 +305,7 @@ def train_rec(cfg, resume=False):
                     f.flush()
                     window[:] = 0
 
-                if step % settings["val_every"] == 0 or step == settings["iters"]:
+                if step % settings["val_every"] == 0 or step == settings["iters"] or stop_requested:
                     val_loss, val_l1, val_line = validate_rec(
                         model, val_loader, device, settings["lam"], settings["alpha"]
                     )
@@ -302,8 +320,13 @@ def train_rec(cfg, resume=False):
                     if is_best:
                         save_checkpoint(out / "best.pth", state)
                     save_checkpoint(out / "last.pth", state)
+                if stop_requested:
+                    print(f"stopped at step {step}; checkpoint saved to {out}")
+                    break
                 if step == settings["iters"]:
                     break
+            if stop_requested:
+                break
 
 
 def check_batch(cfg, mode):
@@ -360,10 +383,24 @@ def main():
         parser.error("--check and --resume cannot be used together")
     if args.check:
         check_batch(cfg, mode)
-    elif mode == "seg":
-        train_seg(cfg, args.resume)
     else:
-        train_rec(cfg, args.resume)
+        global stop_requested
+        stop_requested = False
+        old_handler = signal.getsignal(signal.SIGINT)
+
+        def on_sigint(*_):
+            global stop_requested
+            stop_requested = True
+            print("\ninterrupt received: finishing the current update, then validating and saving")
+
+        signal.signal(signal.SIGINT, on_sigint)
+        try:
+            if mode == "seg":
+                train_seg(cfg, args.resume)
+            else:
+                train_rec(cfg, args.resume)
+        finally:
+            signal.signal(signal.SIGINT, old_handler)
 
 
 if __name__ == "__main__":
