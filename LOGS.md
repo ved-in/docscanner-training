@@ -161,3 +161,13 @@
 | logs | Resumed segments write to separate `train_resume*.csv` files, keeping earlier training rows intact; notebook 05 plots all training CSV segments. |
 | note | The active Rec run predates this change and has only a model-and-step checkpoint. It can resume the weights and scheduler position, but its optimizer state is unavailable and will restart. Data-loader state is not saved. |
 
+### 19 · `add comments and docstrings`
+
+| | Notes |
+|---|---|
+| did | Added detailed comments and docstrings across the downloader, dataset, model, loss, training, and inference code. |
+| clarified | Downloader docs explain the four first-chunk archives, their output folders, and the required environment token. |
+| clarified | Dataset notes describe the Doc3D files, backward/forward map directions, coordinate frames, and why UV values are filled before resizing. Model notes list the paper-versus-released implementation differences and the RSU, ConvGRU, and convex-upsample blocks. |
+| clarified | Loss and training notes explain the objectives, local reductions and schedule choices, validation metrics, and how resume handles older model-only checkpoints. Inference notes describe the sampling path from the 288-pixel flow to the original image. |
+| note | These are explanatory changes only; executable behavior is unchanged. |
+

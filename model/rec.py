@@ -1,3 +1,10 @@
+"""Progressive rectification module (paper Fig. 1 right / Fig. 3).
+
+One flow estimate is refined for K iterations by a weight-tied ConvGRU. forward
+returns the full-resolution flow after every iteration, each an absolute backward
+map in input-pixel units (identity plus displacement), as in the released model.
+"""
+
 import torch
 import torch.nn as nn
 
@@ -26,6 +33,18 @@ class Rec(nn.Module):
         flow, warped_features = identity_small, features
         outputs = []
 
+        # Differences between the paper and the released implementation:
+        #   * The paper keeps f at full resolution, adds an upsampled update, then
+        #     downsamples it for the next iteration. Here the state is 1/8 resolution;
+        #     each update is added there and the total displacement is convex-upsampled.
+        #   * The paper warps c0. Here the full encoder output [h0 | c0] is warped
+        #     before the hidden/context split.
+        #   * The paper feeds the downsampled flow to V_theta. Here the updater gets
+        #     displacement from identity (flow - identity_small); see update.py.
+        #   * The paper describes gradients through the warp. The released model can
+        #     detach the flow state at each iteration, controlled by cfg["detach"].
+        # tanh on h0, ReLU on c0, the 0.25 mask-logit scale, and the flow/mask head
+        # shapes also follow the released code rather than details specified by the paper.
         for _ in range(steps):
             if detach_flow:
                 flow = flow.detach()

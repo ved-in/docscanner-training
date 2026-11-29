@@ -1,4 +1,17 @@
-"""Load Doc3D samples for segmentation and rectification."""
+"""
+Doc3D loader for the segmentation and rectification stages.
+
+Layout:
+    data/img/<set>/<name>.png  448 x 448 distorted images
+    data/bm/<set>/<name>.mat   448 x 448 x 2 backward maps (Rec only; MATLAB v7.3 / HDF5)
+    data/uv/<set>/<name>.exr   448 x 448 forward maps (Rec only)
+    data/wc/<set>/<name>.exr   448 x 448 paper coordinates (both modes)
+
+bm[r, c] = (x, y) is the 1-based point in the distorted image sampled by rectified pixel (r, c).
+uv stores normalized (u, v), with v measured from the bottom of the image. The loader converts both
+maps to the resized image's pixel frame. The image gives I, bm gives the Rec target, wc supplies M,
+and uv supplies g; the mask and forward map are not derived from bm.
+"""
 
 import random
 from pathlib import Path
@@ -14,22 +27,27 @@ from torch.utils.data import Dataset
 
 
 def resize(x, size):
-    # Keep the corner pixels aligned across the two sizes.
+    """Resize a BCHW tensor with bilinear interpolation on aligned corner pixels."""
     return F.interpolate(x, size=(size, size), mode="bilinear", align_corners=True)
 
 
 def load_image(path):
+    """Read an image as RGB float32 in the [0, 1] range."""
     image = cv2.imread(str(path), cv2.IMREAD_COLOR)
     image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
     return image.astype(np.float32) / 255.0
 
 
 def load_bm(path):
+    # MATLAB v7.3 stores the HDF5 array with reversed dimensions as [2, W, H].
+    # Put the coordinate channels last so the image and map grids line up.
     with h5py.File(path, "r") as f:
         return np.asarray(f["bm"]).transpose(2, 1, 0).astype(np.float32)
 
 
 def load_exr(path):
+    # uv and wc are 32-bit float EXRs with RGB or RGBA channels. Read them with
+    # OpenEXR instead of relying on this machine's OpenCV build supporting EXR.
     with OpenEXR.File(str(path)) as f:
         channels = f.channels()
         name = "RGB" if "RGB" in channels else "RGBA"
@@ -37,8 +55,10 @@ def load_exr(path):
 
 
 def color_jitter(image):
-    # The paper uses this to cover different lighting and document colors.
+    # The paper mentions HSV jitter for Rec but gives no magnitudes, and the released
+    # repo has no trainer. Our local choice is hue +/-20 degrees and S/V scaled by 0.8-1.2.
     hsv = cv2.cvtColor(image, cv2.COLOR_RGB2HSV)
+    # With float32 RGB input, OpenCV represents H in [0, 360) and S/V in [0, 1].
     hsv[..., 0] = (hsv[..., 0] + random.uniform(-20, 20)) % 360
     hsv[..., 1] = np.clip(hsv[..., 1] * random.uniform(0.8, 1.2), 0, 1)
     hsv[..., 2] = np.clip(hsv[..., 2] * random.uniform(0.8, 1.2), 0, 1)
@@ -46,7 +66,12 @@ def color_jitter(image):
 
 
 class Doc3D(Dataset):
-    """Return an image and mask, plus flow targets for rectification."""
+    """Return batches for the two stages.
+
+    Seg returns I and M. Rec returns the masked image, M, bm in resized-image
+    coordinates, and g, the forward map from the distorted image to the flat page.
+    The 2% validation split and its seed are local choices.
+    """
 
     def __init__(
         self,
@@ -90,6 +115,8 @@ class Doc3D(Dataset):
         wc_path = self.root / "wc" / folder / f"{path.stem}.exr"
         wc = load_exr(wc_path)
 
+        # M is the renderer's paper coverage in wc: a pixel is paper if any RGB
+        # coordinate is nonzero. Resize it, then threshold at 0.5 to get a binary mask.
         mask = (wc[..., :3] != 0).any(axis=2).astype(np.float32)
         mask = resize(torch.from_numpy(mask)[None, None], self.size)
         mask = (mask > 0.5).float()[0]
@@ -106,23 +133,28 @@ class Doc3D(Dataset):
         bm_path = self.root / "bm" / folder / f"{path.stem}.mat"
         bm = torch.from_numpy(load_bm(bm_path)).permute(2, 0, 1)[None]
         bm = resize(bm, self.size)[0]
-        # Doc3D stores bm coordinates on MATLAB's 1-based pixel grid.
+        # bm is 1-based. Resize the map's spatial grid, subtract one from its coordinate
+        # values, then scale those values from the 448-pixel frame to the size-pixel frame.
         bm = (bm - 1) * ((self.size - 1) / 447)
 
         uv_path = self.root / "uv" / folder / f"{path.stem}.exr"
         uv = load_exr(uv_path)
         valid = (wc[..., :3] != 0).any(axis=2)
 
-        # g maps distorted-image pixels back to the flat page, opposite to bm.
-        # Convert normalized UV to image pixels, flipping v to match image-row direction.
-        # The renderer scales uv by 448 and indexes pixels from 1; convert to zero-based image coordinates.
+        # Eq. (12): g maps distorted-image coordinates to the flat page; bm maps rectified
+        # pixels back into the distorted image. Sampling g at bm should recover rectified
+        # coordinates. Doc3D stores uv in [0, 1], with v measured from the bottom and zero off-paper.
+        # Its uv2mp.m renderer uses (u, 1-v) * 448 and MATLAB's 1-based pixels, giving
+        # zero-based coordinates (u, 1-v) * 448 - 1. bm uses 1-based coordinates too.
         g = np.stack((uv[..., 0], 1 - uv[..., 1]), axis=0) * 448 - 1
-        # UV is zero off the page, so fill before resizing to keep zeros from blending into page edges.
+        # UV is zero off-paper, but line_loss samples g at every bm location, including
+        # pixels just outside M. Fill from the nearest paper coordinate at 448 x 448 first;
+        # otherwise resizing blends zero values into the page edge and changes the line loss.
         nearest = distance_transform_edt(~valid, return_distances=False, return_indices=True)
         g = g[:, nearest[0], nearest[1]]
         g = torch.from_numpy(g)[None]
         g = resize(g, self.size)[0]
-        # Convert g's stored coordinates to match the resized image grid.
+        # Convert g's coordinate values from the 448-pixel frame to the resized image grid.
         g = g * ((self.size - 1) / 447)
 
         return {"I": image * mask, "M": mask, "bm": bm, "g": g}

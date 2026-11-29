@@ -1,3 +1,10 @@
+"""Document-localization module: U2-Net-P (Qin et al., 2020).
+
+forward returns [fused, side1, ..., side6], each a sigmoid probability map
+with shape [N, 1, H, W]. The paper names the architecture; this model follows
+the released implementation's stage layout and checkpoint-compatible layers.
+"""
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -22,6 +29,8 @@ class CBR(nn.Module):
         return self.relu_s1(self.bn_s1(self.conv_s1(x)))
 
 
+# RSU-L, L=4..7: L encoder convolutions (the last is dilated), L-2 pooling
+# steps, and L-1 decoder convolutions.
 class RSU(nn.Module):
     def __init__(self, depth, i, mid, out):
         super().__init__()
@@ -55,6 +64,7 @@ class RSU(nn.Module):
         return h + x0
 
 
+# RSU-4F: dilations 1, 2, 4, and 8 replace the pooling and resizing steps.
 class RSUF(nn.Module):
     def __init__(self, i, mid, out):
         super().__init__()
@@ -80,6 +90,8 @@ class RSUF(nn.Module):
 
 
 class U2NetP(nn.Module):
+    """U2-Net-P with one fused mask and six side-output masks."""
+
     def __init__(self, cfg):
         super().__init__()
         self.cfg = cfg
@@ -128,5 +140,7 @@ class U2NetP(nn.Module):
             up_like(self.side5(d5), d1),
             up_like(self.side6(h6), d1),
         ]
+        # The six side masks are resized to the finest decoder scale, fused, and
+        # returned alongside that fused output so the loss can supervise all seven.
         fused = self.outconv(torch.cat(sides, 1))
         return [torch.sigmoid(fused)] + [torch.sigmoid(s) for s in sides]

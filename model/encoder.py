@@ -1,3 +1,8 @@
+"""
+E_theta: the distorted-image feature encoder.
+An image [N, 3, H, W] becomes [h0 | c0], with 2D channels at 1/8 resolution.
+"""
+
 import torch.nn as nn
 import torch.nn.functional as F
 
@@ -37,6 +42,10 @@ class Enc(nn.Module):
         self.layer1 = nn.Sequential(Res(a, a), Res(a, a))
         self.layer2 = nn.Sequential(Res(a, b, 2), Res(b, b))
         self.layer3 = nn.Sequential(Res(b, c, 2), Res(c, c))
+        # The paper specifies six residual blocks with stride every two blocks (and Table 1
+        # gives the DocScanner-B widths). The block internals, instance norms, and Kaiming
+        # initialization follow the released code's RAFT-style encoder. This 1x1 convolution
+        # produces h0 and c0 together; the paper describes two parallel convolution layers.
         self.conv2 = nn.Conv2d(c, 2 * cfg["D"], 1)
 
         for layer in self.modules():

@@ -1,3 +1,14 @@
+"""
+Rectify one image or a folder of document photos with the released Seg and Rec models.
+
+For each image, resize RGB input to 288 x 288, predict and threshold the paper
+mask, mask the image, then run Rec for the configured number of refinements.
+The final backward map is converted with the released grid scaling
+(2 * (flow / 286.8) - 1) * 0.99, resized to the original dimensions, blurred
+with a 3 x 3 box filter, and used to sample the original photo. Architecture
+settings come from seg.json and rec.json; outputs go under rectified/.
+"""
+
 import argparse
 from pathlib import Path
 
@@ -19,6 +30,11 @@ def load_weights(model, path):
 
 
 def predict(image, seg, rec, device):
+    """Predict from an HWC RGB float image in [0, 1].
+
+    Return the 288 x 288 mask and masked image plus a rectified image at the
+    original input dimensions.
+    """
     small = cv2.resize(image, (288, 288))
     x = torch.from_numpy(np.ascontiguousarray(small)).permute(2, 0, 1)[None].to(device)
 
@@ -28,10 +44,12 @@ def predict(image, seg, rec, device):
         masked = mask * x
         flow = rec(masked)[-1]
 
-    # The released inference code converts the predicted map to a sampling grid this way.
+    # The released inference code uses these constants to convert the predicted
+    # pixel-coordinate map to grid_sample coordinates.
     grid = flow[0].cpu().numpy()
     grid = (2 * (grid / 286.8) - 1) * 0.99
     h, w = image.shape[:2]
+    # Resize the two grid channels separately, then blur each as in the released pipeline.
     grid = np.stack([
         cv2.blur(cv2.resize(grid[0], (w, h)), (3, 3)),
         cv2.blur(cv2.resize(grid[1], (w, h)), (3, 3)),

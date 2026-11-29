@@ -1,4 +1,21 @@
-"""Train the segmentation or rectification model using its JSON settings."""
+"""
+Train one of the two DocScanner modules independently on Doc3D (paper Sec. 4.3).
+
+    python train.py seg
+    python train.py rec
+
+Each command reads its settings from seg.json or rec.json. Seg uses BCE, Adam at
+1e-4, batch size 32, and 45 epochs with a 10x learning-rate drop after epoch 30.
+Rec uses AdamW, batch size 12, peak learning rate 1e-4, lambda=0.85, and alpha=0.5.
+The paper runs Rec for 560,000 steps with 27,000 warm-up steps; this local config
+uses 2,000 steps and 50 warm-up steps. Weight decay, gradient clipping, and the
+linear OneCycle tail are local choices informed by RAFT; the released repository
+does not include a trainer.
+
+Add --check to run one update at the configured batch size, or --resume to continue
+from last.pth or best.pth in the configured output directory. Rec validation selects
+the best checkpoint using the full weighted loss over all flow predictions.
+"""
 
 import argparse
 import csv
@@ -19,6 +36,7 @@ ROOT = Path(__file__).resolve().parent
 
 
 def make_loaders(cfg, mode):
+    """Build the seeded train/validation split; only the training set is augmented."""
     data = cfg["data"]
     root = Path(data["root"])
     if not root.is_absolute():
@@ -44,6 +62,7 @@ def make_output(cfg, resume=False):
 
 
 def training_log_path(out, resume):
+    """Use a new CSV for each resumed segment so existing rows are preserved."""
     if not resume:
         return out / "train.csv"
     path = out / "train_resume.csv"
@@ -55,12 +74,14 @@ def training_log_path(out, resume):
 
 
 def save_checkpoint(path, state):
+    """Write a temporary sibling first, then replace the named checkpoint."""
     temp_path = path.with_suffix(".tmp")
     torch.save(state, temp_path)
     temp_path.replace(path)
 
 
 def checkpoint_state(model, optimizer, scheduler, **progress):
+    """Save the model and optimizer/scheduler state together with the progress fields."""
     return {
         "model": model.state_dict(),
         "optimizer": optimizer.state_dict(),
@@ -70,6 +91,12 @@ def checkpoint_state(model, optimizer, scheduler, **progress):
 
 
 def load_resume(out, mode, model, optimizer, scheduler, total_steps):
+    """Load last.pth, falling back to best.pth, and restore the run's progress.
+
+    New checkpoints restore optimizer and scheduler state. Older inference
+    checkpoints contain only model weights, so the scheduler is advanced to the
+    saved step and the optimizer starts with fresh moments.
+    """
     path = out / "last.pth"
     if not path.is_file():
         path = out / "best.pth"
@@ -87,8 +114,8 @@ def load_resume(out, mode, model, optimizer, scheduler, total_steps):
         optimizer.load_state_dict(checkpoint["optimizer"])
         scheduler.load_state_dict(checkpoint["scheduler"])
     else:
-        # Old best checkpoints lack optimizer state. Restore the LR position, but reset
-        # the optimizer moments.
+        # Legacy best checkpoints lack optimizer state, so reset moments and advance the
+        # schedule to this progress. Keep Rec's scheduler on its last usable step if complete.
         schedule_steps = min(progress, total_steps - 1) if mode == "rec" else progress
         for _ in range(schedule_steps):
             optimizer.step()
@@ -101,6 +128,7 @@ def load_resume(out, mode, model, optimizer, scheduler, total_steps):
 
 @torch.no_grad()
 def validate_seg(model, loader, device, threshold):
+    """Compute dataset-wide pixel IoU for the fused mask output."""
     model.eval()
     intersection = union = 0
     for batch in loader:
@@ -117,6 +145,8 @@ def train_seg(cfg, resume=False):
     device = torch.device(settings["device"])
     train_loader, val_loader = make_loaders(cfg, "seg")
     model = U2NetP(cfg["model"]).to(device)
+    # Paper Sec. 4.3 gives Adam and the 10x decay after epoch 30. Betas and
+    # epsilon are left at PyTorch's defaults; the paper does not state them.
     optimizer = torch.optim.Adam(model.parameters(), lr=settings["lr"])
     scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=settings["decay_epoch"], gamma=0.1)
     out = make_output(cfg, resume)
@@ -177,6 +207,7 @@ def train_seg(cfg, resume=False):
 
 @torch.no_grad()
 def validate_rec(model, loader, device, lam, alpha):
+    """Average the full weighted Rec objective and final-flow metrics by sample count."""
     model.eval()
     loss_sum = l1_sum = line_sum = count = 0
     for batch in loader:
@@ -198,7 +229,13 @@ def train_rec(cfg, resume=False):
     device = torch.device(settings["device"])
     train_loader, val_loader = make_loaders(cfg, "rec")
     model = Rec(cfg["model"]).to(device)
+    # Paper Sec. 4.3 gives AdamW, warm-up, lambda, and alpha. Weight decay, gradient
+    # clipping, and the linear OneCycle tail are our local choices, informed by RAFT;
+    # the released repository does not include a trainer. Betas and epsilon use the
+    # installed PyTorch version's AdamW defaults.
     optimizer = torch.optim.AdamW(model.parameters(), lr=settings["lr"], weight_decay=settings["weight_decay"])
+    # OneCycleLR defaults div_factor=25 and final_div_factor=10000. With these settings
+    # that starts at peak_lr/25 and finishes at peak_lr/250000; warmup/iters sets pct_start.
     scheduler = torch.optim.lr_scheduler.OneCycleLR(
         optimizer,
         settings["lr"],
@@ -270,6 +307,7 @@ def train_rec(cfg, resume=False):
 
 
 def check_batch(cfg, mode):
+    """Run one configured-batch optimizer update without writing a run or checkpoint."""
     settings = cfg["train"]
     device = torch.device(settings["device"])
     train_loader, _ = make_loaders(cfg, mode)

@@ -1,4 +1,9 @@
-"""Download and extract the first chunk of Doc3D."""
+"""Download and extract the first Doc3D chunk from Hugging Face.
+
+The script fetches img, bm, wc, and uv archives for chunk 1 and writes their
+files under data/<modality>/1. It does not download the other dataset chunks.
+Set HF_ACCESS_TOKEN in the environment before running it.
+"""
 
 import os
 import shutil
@@ -13,6 +18,7 @@ token = os.environ.get("HF_ACCESS_TOKEN", "").strip()
 
 
 def extract_archive(zip_path, modality):
+    """Extract a modality archive into its matching data/<modality>/1 directory."""
     output_dir = DATA_DIR / modality / "1"
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -21,6 +27,8 @@ def extract_archive(zip_path, modality):
             if member.is_dir():
                 continue
 
+            # Archive paths may include folders, but this dataset is stored flat here.
+            # Reject absolute and parent-traversal paths before keeping only the filename.
             parts = member.filename.replace("\\", "/").split("/")
             if ".." in parts or parts[0] == "":
                 raise ValueError(f"Unsafe path in archive: {member.filename}")
@@ -34,6 +42,7 @@ def extract_archive(zip_path, modality):
 
 
 def main():
+    """Download each of the four first-chunk archives and extract it locally."""
     if not token: raise SystemExit("Set HF_ACCESS_TOKEN in the environment or in this repo's .env file.")
 
     for modality in ["img", "bm", "wc", "uv"]:
