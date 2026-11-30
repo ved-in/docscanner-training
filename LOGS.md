@@ -191,3 +191,9 @@
 | found | The interrupted checkpoint stored the epoch but not its batch position, so resume treated epoch 5 as complete and skipped its remaining batches. The saved epoch-6 state cannot recover the overwritten epoch-5 weights or exact batch position. |
 | fixed | Seg checkpoints now store the active epoch, number of completed batches, partial loss/count, batch size, training-set size, and epoch shuffle seed. Resume reconstructs the same batch order and skips completed batches. An interrupted partial epoch is validated and checkpointed without advancing the scheduler or being logged as a completed epoch. Older checkpoints have no batch position, so they are treated as epoch-boundary checkpoints even if they were saved mid-epoch. |
 
+### 22 · `viz: add the Doc3D browser visualizer`
+
+| | Notes |
+|---|---|
+| did | Made a Doc3D browser visualizer with Claude. It browses dataset images and their BM, UV, and WC maps, shows the configured train/validation split, runs Seg and Rec, and accepts an image from disk or a public URL. |
+| connected | Wired it to this repo's JSON settings, dataset readers, model classes, and `runs/{seg,rec}/best.pth` checkpoints. The interface was kept as provided. |

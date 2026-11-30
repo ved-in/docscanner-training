@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f7f6f2" />
+    <title>DocScanner / Doc3D visualizer</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sample-sidebar" aria-label="Sample selector">
+        <a class="brand" href="/">
+          <span class="brand-title">DocScanner</span>
+          <span class="brand-subtitle">/ Doc3D visualizer</span>
+        </a>
+
+        <div class="sidebar-controls">
+          <label>subset<select id="setSelect" aria-label="Subset"></select></label>
+          <label>split
+            <select id="splitSelect" aria-label="Image split">
+              <option value="seg_train">training set</option>
+              <option value="seg_val">validation set</option>
+            </select>
+          </label>
+          <label>find image<input id="searchInput" type="search" placeholder="filename" autocomplete="off" /></label>
+          <section class="image-import" aria-label="Open an image">
+            <div class="sample-list-label"><span>open image</span></div>
+            <div id="dropZone" class="drop-zone">
+              <span>Drop image here</span>
+              <label class="choose-file">choose file<input id="localImage" type="file" accept="image/*" /></label>
+            </div>
+            <form id="urlForm" class="url-form">
+              <input id="imageUrl" type="url" placeholder="https:// image link" aria-label="Image URL" />
+              <button id="loadUrl" type="submit">Load</button>
+            </form>
+            <p id="importStatus" class="import-status" aria-live="polite"></p>
+          </section>
+          <div class="sample-list-block">
+            <div class="sample-list-label"><span>select sample</span><span id="sampleListCount"></span></div>
+            <div id="sampleList" class="sample-list" aria-label="Samples in current selection"></div>
+          </div>
+          <div class="sample-nav">
+            <button id="prevSample" aria-label="Previous image" title="Previous image">←</button>
+            <span id="samplePosition">— / —</span>
+            <button id="nextSample" aria-label="Next image" title="Next image">→</button>
+          </div>
+        </div>
+
+        <div class="sidebar-foot">
+          <p id="splitNote" class="split-note">Loading split…</p>
+          <span id="sampleCount">— images</span>
+        </div>
+      </aside>
+
+      <main class="workspace">
+        <header class="page-head">
+          <div class="selected-heading">
+            <h1 id="sampleTitle">Select an image</h1>
+            <span id="sampleSplits" class="sample-splits"></span>
+          </div>
+          <div class="runtime">
+            <span id="deviceBadge">loading</span>
+            <span class="runtime-separator">·</span>
+            <span id="setCount">— sets</span>
+          </div>
+        </header>
+
+        <section id="data" class="data-section" aria-label="Selected sample data">
+          <div class="sequence" aria-label="Aligned sample data">
+            <figure class="modality" data-kind="img">
+              <div class="modality-heading"><span>IMG</span><span>source</span><button class="expand-button" aria-label="Expand image">↗</button></div>
+              <div class="image-frame"><img alt="Doc3D source image" /></div>
+              <figcaption>distorted image <span class="dimensions"></span></figcaption>
+            </figure>
+            <span class="sequence-arrow" aria-hidden="true">→</span>
+            <figure class="modality" data-kind="bm">
+              <div class="modality-heading"><span>BM</span><span>x / y map</span><button class="expand-button" aria-label="Expand BM map">↗</button></div>
+              <div class="image-frame"><img alt="BM backward coordinate map" /></div>
+              <figcaption>backward map <span class="dimensions"></span></figcaption>
+            </figure>
+            <span class="sequence-arrow" aria-hidden="true">→</span>
+            <figure class="modality" data-kind="uv">
+              <div class="modality-heading"><span>UV</span><span>u / 1−v</span><button class="expand-button" aria-label="Expand UV map">↗</button></div>
+              <div class="image-frame"><img alt="UV forward coordinate map" /></div>
+              <figcaption>forward map <span class="dimensions"></span></figcaption>
+            </figure>
+            <span class="sequence-arrow" aria-hidden="true">→</span>
+            <figure class="modality" data-kind="wc">
+              <div class="modality-heading"><span>WC</span><span>x / y / z</span><button class="expand-button" aria-label="Expand WC coordinates">↗</button></div>
+              <div class="image-frame"><img alt="WC 3D paper coordinates" /></div>
+              <figcaption>world coordinates <span class="dimensions"></span></figcaption>
+            </figure>
+          </div>
+        </section>
+
+        <section id="pass" class="pass-section">
+          <div class="pass-heading">
+            <h2>Run a pass</h2>
+            <span id="checkpointStatus" class="checkpoint-status"></span>
+          </div>
+          <div class="pass-controls">
+            <label class="module-check"><input id="segCheck" type="checkbox" checked /><span>Seg</span></label>
+            <label class="module-check"><input id="recCheck" type="checkbox" /><span>Rec</span></label>
+            <label class="pass-setting iter-setting disabled" id="iterSetting">steps <span id="itersValue">12</span>
+              <input id="itersInput" type="range" min="1" max="12" value="12" />
+            </label>
+            <span id="maskSummary" class="mask-summary">Select Rec to see its mask source.</span>
+            <button id="runButton" class="run-button">Run ↗</button>
+          </div>
+          <p id="runNote" class="run-note">Choose Seg, Rec, or both.</p>
+          <div id="errorBox" class="error-box" hidden></div>
+        </section>
+
+        <section id="resultsWrap" class="results-section" hidden>
+          <div class="results-heading"><h2>Output</h2><span id="resultDevice"></span></div>
+          <div id="resultsGrid" class="results-row"></div>
+        </section>
+      </main>
+    </div>
+
+    <dialog id="imageDialog" class="image-dialog">
+      <button class="dialog-close" aria-label="Close image">×</button>
+      <p id="dialogTitle"></p>
+      <img id="dialogImage" alt="Expanded preview" />
+    </dialog>
+    <script src="/app.js"></script>
+  </body>
+</html>
