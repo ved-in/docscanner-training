@@ -53,9 +53,10 @@ def make_loaders(cfg, mode):
     val_set = Doc3D(root, mode, "val", augment=False, val=data["val"], seed=data["seed"])
     batch_size = cfg["train"]["batch_size"]
     workers = data["workers"]
+    generator = torch.Generator().manual_seed(data["seed"]) if mode == "seg" else None
     train_loader = DataLoader(
         train_set, batch_size=batch_size, shuffle=True, num_workers=workers,
-        worker_init_fn=ignore_sigint_in_worker,
+        worker_init_fn=ignore_sigint_in_worker, generator=generator,
     )
     val_loader = DataLoader(
         val_set, batch_size=batch_size, shuffle=False, num_workers=workers,
@@ -108,7 +109,9 @@ def load_resume(out, mode, model, optimizer, scheduler, total_steps):
 
     New checkpoints restore optimizer and scheduler state. Older inference
     checkpoints contain only model weights, so the scheduler is advanced to the
-    saved step and the optimizer starts with fresh moments.
+    saved step and the optimizer starts with fresh moments. Seg checkpoints with
+    a nonzero batch field resume within that epoch; older ones are treated as epoch-boundary checkpoints
+    because their batch progress is unavailable.
     """
     path = out / "last.pth"
     if not path.is_file():
@@ -165,17 +168,37 @@ def train_seg(cfg, resume=False):
     out = make_output(cfg, resume)
     best_iou = -1
     start_epoch = 0
+    start_batch = 0
+    resume_loss = 0.0
+    resume_batches = 0
+    resume_epoch_seed = None
     if resume:
         checkpoint, start_epoch = load_resume(
             out, "seg", model, optimizer, scheduler, settings["epochs"]
         )
         best_iou = checkpoint.get("best_iou", checkpoint.get("val_iou", -1))
-        if start_epoch == settings["epochs"]:
+        start_batch = checkpoint.get("batch", 0)
+        if start_batch < 0 or start_batch > len(train_loader):
+            raise ValueError(f"checkpoint batch {start_batch} is outside this epoch")
+        if start_batch:
+            if checkpoint.get("batch_size", settings["batch_size"]) != settings["batch_size"]:
+                raise ValueError("cannot resume an interrupted epoch with a different batch size")
+            if checkpoint.get("train_size", len(train_loader.dataset)) != len(train_loader.dataset):
+                raise ValueError("cannot resume an interrupted epoch with a different training set")
+            resume_loss = checkpoint.get("epoch_loss", 0.0)
+            resume_batches = checkpoint.get("epoch_batches", start_batch)
+            resume_epoch_seed = checkpoint.get("epoch_seed", cfg["data"]["seed"] + start_epoch)
+            print(f"resuming epoch {start_epoch + 1} at batch {start_batch + 1}/{len(train_loader)}")
+        elif "batch" not in checkpoint and start_epoch:
+            print("checkpoint has no batch position; treating its saved epoch as complete")
+        if start_epoch == settings["epochs"] and start_batch == 0:
             print("Seg training is already complete")
             return
     else:
         save_checkpoint(out / "last.pth", checkpoint_state(
-            model, optimizer, scheduler, epoch=0, best_iou=best_iou
+            model, optimizer, scheduler, epoch=0, batch=0,
+            batch_size=settings["batch_size"], train_size=len(train_loader.dataset),
+            best_iou=best_iou,
         ))
 
     log_path = training_log_path(out, resume)
@@ -184,11 +207,21 @@ def train_seg(cfg, resume=False):
         log = csv.writer(f)
         log.writerow(["epoch", "loss", "val_iou", "lr"])
         for epoch in range(start_epoch, settings["epochs"]):
+            epoch_seed = (
+                resume_epoch_seed
+                if epoch == start_epoch and resume_epoch_seed is not None
+                else cfg["data"]["seed"] + epoch
+            )
+            train_loader.generator.manual_seed(epoch_seed)
             model.train()
             lr = optimizer.param_groups[0]["lr"]
-            loss_sum = 0
-            batches = 0
-            for batch in train_loader:
+            skip_batches = start_batch if epoch == start_epoch else 0
+            loss_sum = resume_loss if epoch == start_epoch else 0.0
+            batches = resume_batches if epoch == start_epoch else 0
+            for batch_index, batch in enumerate(train_loader):
+                # `batch` in checkpoints is the number of batches already completed.
+                if batch_index < skip_batches:
+                    continue
                 image = batch["I"].to(device)
                 mask = batch["M"].to(device)
                 loss = seg_loss(model(image), mask)
@@ -202,6 +235,29 @@ def train_seg(cfg, resume=False):
                 if stop_requested:
                     break
 
+            if stop_requested:
+                next_batch = batch_index + 1
+                val_iou = validate_seg(model, val_loader, device, cfg["model"]["tau"])
+                is_best = val_iou > best_iou
+                if is_best:
+                    best_iou = val_iou
+                state = checkpoint_state(
+                    model, optimizer, scheduler,
+                    epoch=epoch, batch=next_batch, batch_size=settings["batch_size"],
+                    train_size=len(train_loader.dataset), epoch_seed=epoch_seed,
+                    epoch_loss=loss_sum, epoch_batches=batches,
+                    val_iou=val_iou, best_iou=best_iou,
+                )
+                if is_best:
+                    save_checkpoint(out / "best.pth", state)
+                save_checkpoint(out / "last.pth", state)
+                print(
+                    f"stopped at epoch {epoch + 1}, batch {next_batch}/{len(train_loader)}; "
+                    f"partial loss {loss_sum / batches:.4f}, val IoU {val_iou:.4f}; "
+                    f"checkpoint saved to {out}"
+                )
+                break
+
             val_iou = validate_seg(model, val_loader, device, cfg["model"]["tau"])
             scheduler.step()
             mean_loss = loss_sum / batches
@@ -213,7 +269,9 @@ def train_seg(cfg, resume=False):
                 best_iou = val_iou
             state = checkpoint_state(
                 model, optimizer, scheduler,
-                epoch=epoch + 1, val_iou=val_iou, best_iou=best_iou,
+                epoch=epoch + 1, batch=0, batch_size=settings["batch_size"],
+                train_size=len(train_loader.dataset),
+                val_iou=val_iou, best_iou=best_iou,
             )
             if is_best:
                 save_checkpoint(out / "best.pth", state)
@@ -221,6 +279,10 @@ def train_seg(cfg, resume=False):
             if stop_requested:
                 print(f"stopped after epoch {epoch + 1}; checkpoint saved to {out}")
                 break
+            start_batch = 0
+            resume_loss = 0.0
+            resume_batches = 0
+            resume_epoch_seed = None
 
 
 @torch.no_grad()

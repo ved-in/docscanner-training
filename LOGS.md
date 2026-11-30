@@ -181,3 +181,13 @@
 | clarified | MIOpen's “No suitable algorithm” means it could not find or run a usable convolution algorithm for that configuration at that time; it does not by itself show that the Seg operation is unsupported. See [MIOpen convolution documentation](https://rocm.docs.amd.com/projects/MIOpen/en/latest/doxygen/html/group__convolutions.html). Use CPU for local Seg training. |
 | added | Ctrl+C requests a graceful stop: Seg completes its current batch and validates the partial epoch; Rec completes its current iteration and validates. Both refresh `last.pth`, update `best.pth` only when validation improves, then exit. DataLoader workers ignore SIGINT while the trainer finishes. |
 
+### 21 · `train: add local checkpoints and training logs`
+
+| | Notes |
+|---|---|
+| included | Prepared the current `runs/seg/` and `runs/rec/` checkpoint and CSV files for inclusion; `.gitignore` now allows these files while leaving other run outputs ignored. |
+| ran | Rec reached 2,000 steps; its best checkpoint is from step 1,970 (validation loss 77.590). I estimate the run took about 6h 23m. |
+| ran | The CPU Seg run took about 3h 49m through an interruption after batch 143 of 154 in epoch 5. `train.csv` records that partial epoch (loss 0.197721, validation IoU 0.978873). Resuming with the old checkpoint advanced to epoch 6; `train_resume.csv` records its completed epoch (loss 0.172597, validation IoU 0.979447), and the current best/last checkpoints are at epoch 6. |
+| found | The interrupted checkpoint stored the epoch but not its batch position, so resume treated epoch 5 as complete and skipped its remaining batches. The saved epoch-6 state cannot recover the overwritten epoch-5 weights or exact batch position. |
+| fixed | Seg checkpoints now store the active epoch, number of completed batches, partial loss/count, batch size, training-set size, and epoch shuffle seed. Resume reconstructs the same batch order and skips completed batches. An interrupted partial epoch is validated and checkpointed without advancing the scheduler or being logged as a completed epoch. Older checkpoints have no batch position, so they are treated as epoch-boundary checkpoints even if they were saved mid-epoch. |
+

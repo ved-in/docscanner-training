@@ -17,13 +17,6 @@ __pycache__/
 /eval_docunet/scan/
 /eval_docunet/eval/
 
-# Checkpoints and generated inference output
-/runs/**/train*.csv
-/runs/**/*.pth
-/runs/**/*.pt
-/runs/**/*.ckpt
-/out/
-
 # Interrupted writes and extraction leftovers
 *.tmp
 *.part
