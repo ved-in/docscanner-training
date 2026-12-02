@@ -1,5 +1,6 @@
 """
 Rectify one image or a folder of document photos with the released Seg and Rec models.
+An optional clockwise rotation is applied before inference.
 
 For each image, resize RGB input to 288 x 288, predict and threshold the paper
 mask, mask the image, then run Rec for the configured number of refinements.
@@ -27,6 +28,13 @@ def load_weights(model, path):
     if weights and all(key.startswith("model.") for key in weights):
         weights = {key[6:]: value for key, value in weights.items()}
     model.load_state_dict(weights)
+
+
+def rotate_image(image, degrees):
+    if degrees == 90:  return cv2.rotate(image, cv2.ROTATE_90_CLOCKWISE)
+    if degrees == 180: return cv2.rotate(image, cv2.ROTATE_180)
+    if degrees == 270: return cv2.rotate(image, cv2.ROTATE_90_COUNTERCLOCKWISE)
+    return image
 
 
 def predict(image, seg, rec, device):
@@ -69,6 +77,10 @@ def main():
     parser.add_argument("--seg", required=True, help="segmentation weights")
     parser.add_argument("--rec", required=True, help="rectification weights")
     parser.add_argument("--image", required=True, help="image file or folder of images to rectify")
+    parser.add_argument(
+        "--rotate", type=int, choices=(90, 180, 270),
+        help="optionally rotate each input clockwise before inference",
+    )
     args = parser.parse_args()
 
     image_path = Path(args.image)
@@ -93,6 +105,7 @@ def main():
     for image_path in images:
         with Image.open(image_path) as source:
             image = np.asarray(source.convert("RGB"), dtype=np.float32) / 255
+        image = rotate_image(image, args.rotate)
         _, _, rectified = predict(image, seg, rec, device)
         output = cv2.cvtColor((rectified * 255).astype(np.uint8), cv2.COLOR_RGB2BGR)
         output_path = output_dir / f"{image_path.stem}_rec.png"

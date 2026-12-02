@@ -197,3 +197,9 @@
 |---|---|
 | did | Made a Doc3D browser visualizer with Claude. It browses dataset images and their BM, UV, and WC maps, shows the configured train/validation split, runs Seg and Rec, and accepts an image from disk or a public URL. |
 | connected | Wired it to this repo's JSON settings, dataset readers, model classes, and `runs/{seg,rec}/best.pth` checkpoints. The interface was kept as provided. |
+
+### 23 · `infer: rotate inputs before rectification`
+
+| | Notes |
+|---|---|
+| added | Added `--rotate` to `inference.py` for clockwise input rotation. It accepts 90, 180, or 270. The rotation is applied before inference for a single image or every image in a folder. Would be useful for eval. |
