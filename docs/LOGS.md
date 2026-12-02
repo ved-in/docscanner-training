@@ -1,3 +1,7 @@
+# Logs
+
+Chronological notes, kept as they were written. Decisions changed over time, so entries can disagree with each other. The current decisions are in [decisions/](decisions/), one per file, final choice only.
+
 ### 01 · `data: one chunk of Doc3D, no DTD`
 
 | | Notes |
